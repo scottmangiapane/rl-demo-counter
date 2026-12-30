@@ -27,8 +27,13 @@
           <label class="row"><span>Show between matches</span><input type="checkbox" data-setting="showBetween" /></label>
           <label class="row"><span>Opacity</span><input type="range" min="0.2" max="1" step="0.05" data-setting="opacity" /></label>
           <label class="row"><span>Size</span><input type="range" min="0.6" max="2.5" step="0.1" data-setting="scale" /></label>
-          <div class="row"><span>Position</span><button data-move="main">Move</button></div>
-          <div class="row"><span>Position between matches<small id="between-note"></small></span><button data-move="between">Move</button></div>
+          <label class="row"><span>Position</span>
+            <select data-setting="position">
+              <option value="underBoost">Under the boost gauge</option>
+              <option value="bottomCenter">Bottom center</option>
+              <option value="bottomLeft">Bottom left</option>
+            </select>
+          </label>
         </section>
 
         <section>

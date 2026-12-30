@@ -6,7 +6,7 @@ mod stream;
 mod tracker;
 
 use game::{Probe, Rect};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
     fs,
@@ -17,7 +17,7 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use store::{Saved, Settings, Spot, Store};
+use store::{Position, Saved, Settings, Store};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -28,17 +28,16 @@ use tauri_plugin_autostart::ManagerExt;
 use tracker::{Entry, PlayerRef, Tracker};
 
 /// Overlay window size in units of game height. Bigger than the text so the
-/// glow and the move toolbar fit; clicks pass straight through it.
+/// glow fits; clicks pass straight through it.
 const BOX: (f64, f64) = (0.40, 0.13);
+/// Centre of the text above the bottom edge, and of the boost gauge from the
+/// right edge, in units of game height: how the game lays out its own HUD.
+const FROM_BOTTOM: f64 = 0.041;
+const GAUGE: f64 = 0.1956;
+/// How long a changed overlay setting is shown when the game isn't in front.
+const PREVIEW: Duration = Duration::from_secs(3);
 const OFFSCREEN: i32 = -30_000;
 const LOG_LIMIT: u64 = 5 * 1024 * 1024;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-enum Slot {
-    Main,
-    Between,
-}
 
 struct Inner {
     tracker: Tracker,
@@ -51,7 +50,7 @@ struct Inner {
     config: Option<config::Outcome>,
     /// Config was fixed while the game was open; it only reads it at launch.
     restart_game: bool,
-    moving: Option<Slot>,
+    preview_until: Option<Instant>,
     last_rect: Option<Rect>,
     log_dir: PathBuf,
 }
@@ -67,8 +66,6 @@ struct View<'a> {
     pending: u32,
     in_match: bool,
     visible: bool,
-    moving: Option<Slot>,
-    toolbar_below: bool,
     setup_done: bool,
     settings: &'a Settings,
     connected: bool,
@@ -112,36 +109,22 @@ impl Inner {
     }
 
     fn visible(&self) -> bool {
-        if self.moving.is_some() {
+        if self.preview_until.is_some_and(|t| Instant::now() < t) {
             return true;
         }
         let wanted = if self.tracker.in_match() { self.settings.show_in_match } else { self.settings.show_between };
         self.setup_done && wanted && self.game.rect.is_some() && !self.game.exclusive
     }
 
-    fn slot(&self) -> Slot {
-        self.moving.unwrap_or(if self.tracker.in_match() { Slot::Main } else { Slot::Between })
-    }
-
-    fn spot(&self) -> Spot {
-        match self.slot() {
-            Slot::Between => self.settings.between_spot.unwrap_or(self.settings.spot),
-            Slot::Main => self.settings.spot,
-        }
-    }
-
     fn view(&self) -> Value {
         let private = self.settings.include_private;
         let t = &self.tracker;
         let live = if t.in_match() { t.current_entry().map(|e| e.id) } else { None };
-        let spot = self.spot();
         serde_json::to_value(View {
             total: t.ledger.total(private) + u64::from(t.pending(private)),
             pending: t.pending(private),
             in_match: t.in_match(),
             visible: self.visible(),
-            moving: self.moving,
-            toolbar_below: !spot.from_bottom,
             setup_done: self.setup_done,
             settings: &self.settings,
             connected: self.connected,
@@ -257,13 +240,12 @@ fn run_overlay(app: AppHandle, shared: Shared) {
     let mut placed: Option<Rect> = None;
     let mut hidden_at: Option<Instant> = None;
     let mut config_checked: Option<Instant> = None;
-    let mut last_moving = None;
     loop {
         let probe = game::probe();
         // Window queries wait on the main thread, so never make them while
         // holding the lock: a command there may be waiting for it.
         let monitor = monitor_rect(&overlay);
-        let (view, target, moving) = {
+        let (view, target) = {
             let mut s = shared.lock();
             let stopped = s.game.running && !probe.running;
             s.game = probe;
@@ -285,17 +267,12 @@ fn run_overlay(app: AppHandle, shared: Shared) {
                 config_checked = Some(Instant::now());
             }
             let rect = s.last_rect.or(monitor);
-            let target = rect.filter(|_| s.visible()).map(|r| overlay_rect(r, s.spot(), s.settings.scale));
-            (s.view(), target, s.moving)
+            let target = rect.filter(|_| s.visible()).map(|r| overlay_rect(r, s.settings.position, s.settings.scale));
+            (s.view(), target)
         };
 
-        if moving != last_moving {
-            last_moving = moving;
-            placed = None;
-        }
-        // While moving, place it once and then the player owns the position.
         match target {
-            Some(r) if placed != Some(r) && (moving.is_none() || placed.is_none()) => {
+            Some(r) if placed != Some(r) => {
                 let _ = overlay.set_size(PhysicalSize::new(r.w as u32, r.h as u32));
                 let _ = overlay.set_position(PhysicalPosition::new(r.x, r.y));
                 let _ = overlay.set_always_on_top(true);
@@ -328,30 +305,20 @@ fn monitor_rect(window: &WebviewWindow) -> Option<Rect> {
     Some(Rect { x: m.position().x, y: m.position().y, w: m.size().width as i32, h: m.size().height as i32 })
 }
 
-fn overlay_rect(game: Rect, spot: Spot, scale: f64) -> Rect {
+fn overlay_rect(game: Rect, position: Position, scale: f64) -> Rect {
     let unit = f64::from(game.h);
     let (w, h) = (BOX.0 * unit * scale, BOX.1 * unit * scale);
-    let cx = if spot.from_right { f64::from(game.w) - spot.x * unit } else { spot.x * unit };
-    let cy = if spot.from_bottom { unit - spot.y * unit } else { spot.y * unit };
+    let cx = match position {
+        Position::UnderBoost => f64::from(game.w) - GAUGE * unit,
+        Position::BottomCenter => f64::from(game.w) / 2.0,
+        Position::BottomLeft => GAUGE * unit,
+    };
+    let cy = unit - FROM_BOTTOM * unit;
     Rect {
         x: game.x + (cx - w / 2.0).round() as i32,
         y: game.y + (cy - h / 2.0).round() as i32,
         w: w.round() as i32,
         h: h.round() as i32,
-    }
-}
-
-fn spot_from(game: Rect, center: (i32, i32)) -> Spot {
-    let unit = f64::from(game.h);
-    let x = f64::from((center.0 - game.x).clamp(0, game.w)) / unit;
-    let y = f64::from((center.1 - game.y).clamp(0, game.h)) / unit;
-    let width = f64::from(game.w) / unit;
-    let (from_right, from_bottom) = (x > width / 2.0, y > 0.5);
-    Spot {
-        from_right,
-        x: if from_right { width - x } else { x },
-        from_bottom,
-        y: if from_bottom { 1.0 - y } else { y },
     }
 }
 
@@ -380,11 +347,12 @@ fn set_total(app: AppHandle, shared: State<Shared>, total: u64) {
 fn set_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
     let mut s = shared.lock();
     let old = std::mem::replace(&mut s.settings, settings);
-    // Positions change only by dragging.
-    s.settings.spot = old.spot;
-    s.settings.between_spot = old.between_spot;
     s.settings.opacity = s.settings.opacity.clamp(0.2, 1.0);
     s.settings.scale = s.settings.scale.clamp(0.6, 2.5);
+    let look = |s: &Settings| (s.position, s.opacity, s.scale);
+    if look(&s.settings) != look(&old) {
+        s.preview_until = Some(Instant::now() + PREVIEW);
+    }
     let start = s.settings.start_at_login;
     s.save();
     drop(s);
@@ -406,36 +374,6 @@ fn set_counted(shared: State<Shared>, id: u64, counted: bool) {
     let mut s = shared.lock();
     s.tracker.set_counted(id, counted);
     s.save();
-}
-
-#[tauri::command]
-fn start_move(app: AppHandle, shared: State<Shared>, slot: Slot) {
-    shared.lock().moving = Some(slot);
-    if let Some(w) = app.get_webview_window("overlay") {
-        let _ = w.set_ignore_cursor_events(false);
-    }
-}
-
-#[tauri::command]
-fn finish_move(app: AppHandle, shared: State<Shared>, reset: bool) {
-    let Some(w) = app.get_webview_window("overlay") else { return };
-    // Window queries go through the main thread, so ask before locking.
-    let bounds = w.outer_position().ok().zip(w.outer_size().ok());
-    let monitor = monitor_rect(&w);
-    let mut s = shared.lock();
-    let Some(slot) = s.moving.take() else { return };
-    let dragged = bounds.zip(s.last_rect.or(monitor)).map(|((p, size), game)| {
-        spot_from(game, (p.x + size.width as i32 / 2, p.y + size.height as i32 / 2))
-    });
-    match (slot, reset) {
-        (Slot::Main, true) => s.settings.spot = Spot::default(),
-        (Slot::Between, true) => s.settings.between_spot = None,
-        (Slot::Main, false) => s.settings.spot = dragged.unwrap_or(s.settings.spot),
-        (Slot::Between, false) => s.settings.between_spot = dragged.or(s.settings.between_spot),
-    }
-    s.save();
-    drop(s);
-    let _ = w.set_ignore_cursor_events(true);
 }
 
 fn apply_autostart(app: &AppHandle, on: bool) {
@@ -522,9 +460,7 @@ pub fn run() {
             set_total,
             set_settings,
             set_player,
-            set_counted,
-            start_move,
-            finish_move
+            set_counted
         ])
         .setup(|app| {
             let dir = match std::env::var_os("RL_DEMO_DATA") {
@@ -544,7 +480,7 @@ pub fn run() {
                 game: Probe::default(),
                 config: None,
                 restart_game: false,
-                moving: None,
+                preview_until: None,
                 last_rect: None,
                 log_dir: dir,
             })));
@@ -565,15 +501,27 @@ pub fn run() {
 mod tests {
     use super::*;
 
+    fn centre(game: Rect, position: Position, scale: f64) -> (i32, i32) {
+        let r = overlay_rect(game, position, scale);
+        (r.x + r.w / 2, r.y + r.h / 2)
+    }
+
     #[test]
-    fn dragging_and_placing_are_inverses() {
-        for game in [Rect { x: 0, y: 0, w: 1920, h: 1080 }, Rect { x: -2560, y: 40, w: 3440, h: 1440 }] {
-            for spot in [Spot::default(), Spot { from_right: false, x: 0.3, from_bottom: false, y: 0.2 }] {
-                let r = overlay_rect(game, spot, 1.0);
-                let back = spot_from(game, (r.x + r.w / 2, r.y + r.h / 2));
-                assert_eq!((back.from_right, back.from_bottom), (spot.from_right, spot.from_bottom));
-                assert!((back.x - spot.x).abs() < 0.002 && (back.y - spot.y).abs() < 0.002);
-            }
+    fn same_place_at_every_resolution() {
+        let hd = Rect { x: 0, y: 0, w: 1920, h: 1080 };
+        let uhd = Rect { x: 0, y: 0, w: 3840, h: 2160 };
+        for p in [Position::UnderBoost, Position::BottomCenter, Position::BottomLeft] {
+            let (a, b) = (centre(hd, p, 1.0), centre(uhd, p, 1.0));
+            assert!((a.0 * 2 - b.0).abs() <= 2 && (a.1 * 2 - b.1).abs() <= 2);
+            // Resizing grows it in place.
+            let c = centre(hd, p, 2.5);
+            assert!((a.0 - c.0).abs() <= 1 && (a.1 - c.1).abs() <= 1);
         }
+    }
+
+    #[test]
+    fn follows_the_right_edge_on_ultrawide_and_second_monitors() {
+        let (x, _) = centre(Rect { x: -3440, y: 40, w: 3440, h: 1440 }, Position::UnderBoost, 1.0);
+        assert_eq!(x, -((GAUGE * 1440.0).round() as i32));
     }
 }

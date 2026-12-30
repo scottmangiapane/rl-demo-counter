@@ -10,21 +10,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Centre of the counter, measured from the nearest screen edges in units of
-/// screen height, because that is how the game lays out its own HUD.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Spot {
-    pub from_right: bool,
-    pub x: f64,
-    pub from_bottom: bool,
-    pub y: f64,
-}
-
-impl Default for Spot {
-    /// Centred under the boost gauge. In menus this lands on the bottom bar.
-    fn default() -> Self {
-        Self { from_right: true, x: 0.1956, from_bottom: true, y: 0.041 }
-    }
+/// Fixed spots rather than free placement: each one lines up with the game's
+/// HUD at any resolution, so there is nothing to nudge or knock out of place.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Position {
+    /// Under the boost gauge. In menus this lands on the bottom bar.
+    #[default]
+    UnderBoost,
+    BottomCenter,
+    BottomLeft,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -36,9 +31,7 @@ pub struct Settings {
     pub scale: f64,
     pub include_private: bool,
     pub start_at_login: bool,
-    pub spot: Spot,
-    /// Separate position between matches, if the player wants one.
-    pub between_spot: Option<Spot>,
+    pub position: Position,
 }
 
 impl Default for Settings {
@@ -50,8 +43,7 @@ impl Default for Settings {
             scale: 1.0,
             include_private: false,
             start_at_login: true,
-            spot: Spot::default(),
-            between_spot: None,
+            position: Position::default(),
         }
     }
 }
@@ -128,5 +120,11 @@ mod tests {
         let s: Saved = serde_json::from_str(r#"{"setupDone":true,"settings":{"opacity":0.5}}"#).unwrap();
         assert_eq!(s.settings.opacity, 0.5);
         assert!(s.settings.show_in_match);
+        // 0.1.0 stored a dragged position; it must not make the file unreadable.
+        let s: Saved = serde_json::from_str(
+            r#"{"setupDone":true,"ledger":{"base":7},"settings":{"spot":{"from_right":true,"x":0.1,"from_bottom":true,"y":0.1},"betweenSpot":null}}"#,
+        )
+        .unwrap();
+        assert_eq!((s.ledger.base, s.settings.position), (7, Position::UnderBoost));
     }
 }

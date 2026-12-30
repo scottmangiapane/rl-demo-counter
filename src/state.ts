@@ -1,8 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-export type Slot = "main" | "between";
-
 export interface Settings {
   showInMatch: boolean;
   showBetween: boolean;
@@ -10,8 +8,7 @@ export interface Settings {
   scale: number;
   includePrivate: boolean;
   startAtLogin: boolean;
-  spot: unknown;
-  betweenSpot: unknown | null;
+  position: "underBoost" | "bottomCenter" | "bottomLeft";
 }
 
 export interface Match {
@@ -31,8 +28,6 @@ export interface AppState {
   pending: number;
   inMatch: boolean;
   visible: boolean;
-  moving: Slot | null;
-  toolbarBelow: boolean;
   setupDone: boolean;
   settings: Settings;
   connected: boolean;
@@ -51,8 +46,8 @@ export interface AppState {
 const native = "__TAURI_INTERNALS__" in window;
 
 const sample: AppState = {
-  total: 12345, pending: 2, inMatch: true, visible: true, moving: null, toolbarBelow: false, setupDone: true,
-  settings: { showInMatch: true, showBetween: true, opacity: 0.75, scale: 1, includePrivate: false, startAtLogin: true, spot: null, betweenSpot: null },
+  total: 12345, pending: 2, inMatch: true, visible: true, setupDone: true,
+  settings: { showInMatch: true, showBetween: true, opacity: 0.75, scale: 1, includePrivate: false, startAtLogin: true, position: "underBoost" },
   connected: true, gameRunning: true, exclusive: false, configFound: true, configError: null, saveError: null, restartGame: false,
   playerName: "Player", unidentified: [],
   matches: [

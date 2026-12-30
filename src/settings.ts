@@ -6,6 +6,8 @@ const hint = $("total-hint");
 let state: AppState;
 let editing = false;
 
+type Control = HTMLInputElement | HTMLSelectElement;
+
 const PLAYLISTS: Record<number, string> = {
   1: "Casual 1v1", 2: "Casual 2v2", 3: "Casual 3v3", 4: "Casual 4v4", 6: "Private match",
   10: "Ranked 1v1", 11: "Ranked 2v2", 13: "Ranked 3v3", 22: "Tournament", 27: "Ranked Hoops",
@@ -98,17 +100,12 @@ function render(s: AppState): void {
   $("total-label").textContent = s.setupDone ? "Career demos" : "How many career demos do you have?";
   $<HTMLButtonElement>("save-total").disabled = s.setupDone && !editing;
 
-  for (const input of document.querySelectorAll<HTMLInputElement>("[data-setting]")) {
+  for (const input of document.querySelectorAll<Control>("[data-setting]")) {
     if (input === document.activeElement && input.type === "range") continue;
     const value = s.settings[input.dataset.setting as keyof Settings];
-    if (input.type === "checkbox") input.checked = Boolean(value);
+    if (input instanceof HTMLInputElement && input.type === "checkbox") input.checked = Boolean(value);
     else input.value = String(value);
   }
-  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-move]")) {
-    b.textContent = s.moving === b.dataset.move ? "Done" : "Move";
-    b.disabled = s.moving !== null && s.moving !== b.dataset.move;
-  }
-  $("between-note").textContent = s.settings.betweenSpot ? "Custom" : "Same as above";
   $("player").textContent = s.playerName ?? "Found automatically in your next online match";
   $<HTMLButtonElement>("forget").hidden = s.playerName === null;
 
@@ -142,16 +139,12 @@ $("total-form").addEventListener("submit", (e) => {
   });
 });
 
-for (const input of document.querySelectorAll<HTMLInputElement>("[data-setting]")) {
+for (const input of document.querySelectorAll<Control>("[data-setting]")) {
   input.addEventListener("input", () => {
-    const value = input.type === "checkbox" ? input.checked : Number(input.value);
+    const value =
+      input instanceof HTMLSelectElement ? input.value : input.type === "checkbox" ? input.checked : Number(input.value);
     state.settings = { ...state.settings, [input.dataset.setting!]: value };
     void run("set_settings", { settings: state.settings });
-  });
-}
-for (const b of document.querySelectorAll<HTMLButtonElement>("[data-move]")) {
-  b.addEventListener("click", () => {
-    void (state.moving ? run("finish_move", { reset: false }) : run("start_move", { slot: b.dataset.move }));
   });
 }
 $("forget").addEventListener("click", () => void run("set_player", { id: null }));

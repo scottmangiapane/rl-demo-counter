@@ -65,6 +65,14 @@ small { display: block; font-size: 13px; color: var(--dim); }
 input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--blue); flex: none; }
 input[type="range"] { width: 45%; accent-color: var(--blue); }
 
+select {
+  font: 500 14px "Chakra Petch", sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: 5px 8px;
+}
+
 .notice { margin-top: 16px; padding: 10px 12px; background: #2b2412; border: 1px solid #7a5a18; }
 .notice p { margin: 0; }
 .notice.ok { background: var(--panel); border-color: var(--line); color: var(--dim); }

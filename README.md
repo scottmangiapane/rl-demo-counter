@@ -14,6 +14,9 @@ own copy in step with your career stats. It does not touch the game process.
 
 The app lives in the tray and starts when you sign in.
 
+The counter sits under the boost gauge, sized to the game window so it lines
+up the same at any resolution. Settings has two other spots to choose from.
+
 ## What counts
 
 | Match | Counted |

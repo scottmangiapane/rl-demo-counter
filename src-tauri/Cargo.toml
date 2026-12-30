@@ -1,6 +1,6 @@
 [package]
 name = "rl-demo-count"
-version = "0.1.0"
+version = "0.1.1"
 description = "Your career demolition count, on screen in Rocket League"
 license = "MIT"
 edition = "2021"
