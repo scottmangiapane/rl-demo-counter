@@ -39,8 +39,8 @@ function notices(s: AppState): HTMLElement[] {
     box.append(choices);
     out.push(box);
   }
-  if (s.configError) out.push(notice(`Couldn't turn on Rocket League's Stats API. ${s.configError}`));
-  else if (s.configFound === false) out.push(notice("Rocket League wasn't found on this PC. Start it once, then reopen this app."));
+  if (s.configError && !s.connected) out.push(notice(`Couldn't turn on Rocket League's Stats API. ${s.configError}`));
+  else if (s.configFound === false && !s.connected) out.push(notice("Rocket League wasn't found on this PC. Start it once, then reopen this app."));
   if (s.restartGame && !s.connected) out.push(notice("Restart Rocket League to start counting. Its Stats API was just turned on."));
   else if (s.gameRunning && !s.connected) out.push(notice("Rocket League is open but not connected yet. If this doesn't clear in a minute, restart the game."));
   if (s.exclusive) out.push(notice("The overlay can't draw over Fullscreen. In Rocket League, go to Settings > Video and set Display Mode to Borderless."));
