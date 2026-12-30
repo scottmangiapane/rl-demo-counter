@@ -177,10 +177,6 @@ impl Tracker {
         self.phase == Phase::Playing
     }
 
-    pub fn in_replay(&self) -> bool {
-        self.replay
-    }
-
     fn entry(&self, id: u64) -> Option<&Entry> {
         self.ledger.entries.iter().find(|e| e.id == id)
     }

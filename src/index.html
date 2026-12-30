@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>RL Demo Count</title>
+    <link rel="stylesheet" href="./settings.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <form id="total-form">
+          <label id="total-label" for="total">Career demos</label>
+          <div class="total-row">
+            <input id="total" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="0" />
+            <button id="save-total" type="submit">Save</button>
+          </div>
+          <p id="total-hint"></p>
+        </form>
+      </header>
+
+      <div id="setup-rest">
+        <div id="notices"></div>
+
+        <section>
+          <h2>Overlay</h2>
+          <label class="row"><span>Show during matches</span><input type="checkbox" data-setting="showInMatch" /></label>
+          <label class="row"><span>Show between matches</span><input type="checkbox" data-setting="showBetween" /></label>
+          <label class="row"><span>Opacity</span><input type="range" min="0.2" max="1" step="0.05" data-setting="opacity" /></label>
+          <label class="row"><span>Size</span><input type="range" min="0.6" max="2.5" step="0.1" data-setting="scale" /></label>
+          <div class="row"><span>Position</span><button data-move="main">Move</button></div>
+          <div class="row"><span>Position between matches<small id="between-note"></small></span><button data-move="between">Move</button></div>
+        </section>
+
+        <section>
+          <h2>Counting</h2>
+          <label class="row"><span>Include private matches<small>Applies to private matches already recorded, too</small></span><input type="checkbox" data-setting="includePrivate" /></label>
+          <label class="row"><span>Start when I sign in<small>Matches played while this is closed are missed</small></span><input type="checkbox" data-setting="startAtLogin" /></label>
+          <div class="row"><span>Player<small id="player"></small></span><button id="forget">Change</button></div>
+        </section>
+
+        <section>
+          <h2>Recent matches</h2>
+          <ul id="matches"></ul>
+        </section>
+      </div>
+    </main>
+    <script type="module" src="./settings.ts"></script>
+  </body>
+</html>

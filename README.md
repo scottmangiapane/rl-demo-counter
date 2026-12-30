@@ -1,0 +1,73 @@
+# RL Demo Count
+
+Your career demolition count, on screen in Rocket League. Windows only.
+
+Enter your current count once. The app then watches Rocket League's official
+[Stats API](https://www.rocketleague.com/en/developer/stats-api) and keeps its
+own copy in step with your career stats. It does not touch the game process.
+
+## Setup
+
+1. Install and open the app, then enter Demolitions from your career stats.
+2. Restart Rocket League if it was open.
+3. Set Display Mode to Borderless. Nothing can draw over exclusive Fullscreen.
+
+The app lives in the tray and starts when you sign in.
+
+## What counts
+
+| Match | Counted |
+| --- | --- |
+| Online match you finish, including new limited-time modes | Yes |
+| Match you leave and don't rejoin | No |
+| No contest | No |
+| Private match | Off by default, see below |
+| Offline, freeplay, training, workshop | No |
+| Replay from match history | No |
+
+Demos show right away, then drop off again if you leave the match early.
+Any recent match can be counted or uncounted by hand in settings.
+
+**Private matches:** Rocket League keeps a separate private-match bucket in its
+career stats, so they may be part of the number on your career page. To find
+out, note that number, finish a private match with a demo, and look again. If
+it went up, turn on "Include private matches". It applies retroactively to
+matches since you last entered your count.
+
+**Exterminations** aren't tracked. The API sends them only as one-off events,
+with no running count, so a missed event could never be recovered.
+
+## How it stays right
+
+- The API reports demos per match, so each match is stored as a final number
+  rather than counted up. Reconnects and restarts can't double count.
+- Game updates can switch the Stats API back off. The app checks for that
+  whenever the game is closed and switches it back on.
+- Matches played while the app is closed, or on another device, are missed.
+  Edit the count to correct for them.
+
+Data is in `%APPDATA%\com.scottmangiapane.rldemocount`: `demo-count.json` is
+the count, and `events.jsonl` is a log for working out why a count is off.
+
+## Development
+
+```sh
+npm install
+npm run tauri dev
+npm run simulate            # a fake Rocket League; `-- 4` runs it 4x faster
+(cd src-tauri && cargo test)
+npm run tauri build         # on Windows, makes the installer
+```
+
+On macOS, stand in for the game window and account with
+`RL_DEMO_RECT=0,0,1920,1080` and `RL_DEMO_ACCOUNT='Steam|76561190000000001|'`.
+Set `RL_DEMO_DATA` to a folder to keep test data apart from real data.
+
+To build the Windows installer from macOS, install `llvm`, `makensis`,
+`cargo-xwin` and rustup's `x86_64-pc-windows-msvc` target and `llvm-tools`, then:
+
+```sh
+npm run tauri build -- --runner cargo-xwin --target x86_64-pc-windows-msvc
+```
+
+`src-tauri/src/tracker.rs` holds the counting rules and their tests.

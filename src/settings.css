@@ -1,0 +1,76 @@
+@import "@fontsource/chakra-petch/latin-400.css";
+@import "@fontsource/chakra-petch/latin-500.css";
+@import "@fontsource/chakra-petch/latin-600.css";
+
+:root {
+  color-scheme: dark;
+  --bg: #0a1224;
+  --panel: #111d38;
+  --line: #24406b;
+  --text: #eef3fb;
+  --dim: #9db0cc;
+  --blue: #4db8ff;
+  --orange: #ffb52e;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  font: 400 15px/1.4 "Chakra Petch", sans-serif;
+  color: var(--text);
+  background: linear-gradient(#17305a, var(--bg) 280px) no-repeat var(--bg);
+}
+main { max-width: 560px; margin: 0 auto; padding: 24px 20px 32px; }
+
+#total-form label { color: var(--blue); font-size: 17px; font-weight: 500; }
+.total-row { display: flex; gap: 10px; margin-top: 6px; }
+#total {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 12px;
+  font: 600 40px "Chakra Petch", sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  background: rgb(4 10 22 / 0.6);
+  border: 1px solid var(--line);
+}
+#total-hint { margin: 8px 0 0; color: var(--dim); min-height: 1.4em; }
+#total-hint.error { color: var(--orange); }
+
+button {
+  font: 500 14px "Chakra Petch", sans-serif;
+  color: var(--text);
+  background: #1d4a78;
+  border: 1px solid var(--blue);
+  padding: 5px 16px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { background: #27639f; }
+button:disabled { opacity: 0.4; cursor: default; }
+:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
+
+section { margin-top: 24px; }
+h2 { margin: 0 0 8px; font-size: 17px; font-weight: 500; color: var(--blue); }
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  padding: 6px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--bg);
+}
+small { display: block; font-size: 13px; color: var(--dim); }
+input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--blue); flex: none; }
+input[type="range"] { width: 45%; accent-color: var(--blue); }
+
+.notice { margin-top: 16px; padding: 10px 12px; background: #2b2412; border: 1px solid #7a5a18; }
+.notice p { margin: 0; }
+.notice.ok { background: var(--panel); border-color: var(--line); color: var(--dim); }
+.notice .choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
+#matches { list-style: none; margin: 0; padding: 0; }
+#matches b { font-weight: 600; font-variant-numeric: tabular-nums; }
+#matches .skipped b { color: var(--dim); }
+#matches .empty { color: var(--dim); }

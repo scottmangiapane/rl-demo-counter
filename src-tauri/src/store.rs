@@ -74,10 +74,12 @@ impl Store {
     pub fn open(dir: &Path) -> (Self, Saved) {
         let path = dir.join("demo-count.json");
         let read = |p: &Path| serde_json::from_slice::<Saved>(&fs::read(p).ok()?).ok();
-        let saved = read(&path).or_else(|| read(&path.with_extension("json.bak")));
-        if saved.is_none() && path.exists() {
-            // Unreadable. Set it aside for inspection instead of overwriting.
+        let mut saved = read(&path);
+        if saved.is_none() {
+            // If it exists but is unreadable, set it aside so the next save
+            // can't copy it over the good backup.
             let _ = fs::rename(&path, path.with_extension("json.broken"));
+            saved = read(&path.with_extension("json.bak"));
         }
         (Self { path, last: saved.clone() }, saved.unwrap_or_default())
     }
