@@ -2593,7 +2593,7 @@ dependencies = [
 
 [[package]]
 name = "rl-demo-count"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "dirs 6.0.0",
  "serde",
@@ -2602,6 +2602,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-autostart",
  "tauri-plugin-single-instance",
+ "tauri-plugin-window-state",
  "windows-sys 0.61.2",
  "winreg 0.55.0",
 ]
@@ -3289,6 +3290,21 @@ dependencies = [
  "tracing",
  "windows-sys 0.61.2",
  "zbus",
+]
+
+[[package]]
+name = "tauri-plugin-window-state"
+version = "2.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9c7ac6e8c4ace7deb355d922d1fb82cce3d5b9801b1b64ce0243f2f2d0040219"
+dependencies = [
+ "bitflags",
+ "log",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+ "thiserror 2.0.27",
 ]
 
 [[package]]

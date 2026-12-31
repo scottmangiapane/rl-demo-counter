@@ -21,10 +21,12 @@ use store::{Position, Saved, Settings, Store};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    webview::PageLoadEvent,
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 use tracker::{Entry, PlayerRef, Tracker};
 
 /// Overlay window size in units of game height. Bigger than the text so the
@@ -37,6 +39,8 @@ const GAUGE: f64 = 0.1956;
 /// How long a changed overlay setting is shown when the game isn't in front.
 const PREVIEW: Duration = Duration::from_secs(3);
 const OFFSCREEN: i32 = -30_000;
+/// What the settings window keeps between runs.
+const REMEMBERED: StateFlags = StateFlags::SIZE.union(StateFlags::POSITION).union(StateFlags::MAXIMIZED);
 const LOG_LIMIT: u64 = 5 * 1024 * 1024;
 
 struct Inner {
@@ -165,7 +169,11 @@ impl Inner {
 
 fn run_api(shared: Shared) {
     loop {
-        let port = shared.lock().config.as_ref().map_or(config::DEFAULT_PORT, |c| c.port);
+        // The override lets the simulator run while the real game has the port.
+        let port = std::env::var("RL_DEMO_PORT")
+            .ok()
+            .and_then(|p| p.parse().ok())
+            .unwrap_or_else(|| shared.lock().config.as_ref().map_or(config::DEFAULT_PORT, |c| c.port));
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
         if let Ok(socket) = TcpStream::connect_timeout(&address, Duration::from_secs(1)) {
             {
@@ -213,7 +221,11 @@ fn listen(mut socket: TcpStream, shared: &Shared) {
 fn on_message(shared: &Shared, event: &str, data: &Value, accounts: &[String]) {
     let mut s = shared.lock();
     let before = s.tracker.current_entry().cloned();
+    let known = s.tracker.unidentified.len();
     s.tracker.handle(event, data, now(), accounts);
+    if known == 0 && !s.tracker.unidentified.is_empty() {
+        s.log("player not identified", json!({ "players": s.tracker.unidentified.len(), "accounts": accounts }));
+    }
     let after = s.tracker.current_entry().cloned();
     if before != after {
         s.log("match", json!(after));
@@ -398,16 +410,24 @@ fn show_settings(app: &AppHandle) {
 fn build_windows(app: &tauri::App, show: bool) -> tauri::Result<()> {
     let settings = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("index.html".into()))
         .title("RL Demo Count")
-        .inner_size(480.0, 760.0)
-        .min_inner_size(400.0, 480.0)
+        .inner_size(420.0, 730.0)
+        .min_inner_size(360.0, 480.0)
         .center()
-        .visible(show)
+        .visible(false)
+        // Shown once drawn, so it doesn't open as a blank white box.
+        .on_page_load(move |w, e| {
+            if show && e.event() == PageLoadEvent::Finished {
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        })
         .build()?;
     let window = settings.clone();
     settings.on_window_event(move |e| {
         if let WindowEvent::CloseRequested { api, .. } = e {
             // Counting continues in the tray.
             api.prevent_close();
+            let _ = window.app_handle().save_window_state(REMEMBERED);
             let _ = window.hide();
         }
     });
@@ -455,6 +475,12 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show_settings(app)))
         .plugin(tauri_plugin_autostart::init(Default::default(), Some(vec!["--hidden"])))
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(REMEMBERED)
+                .with_denylist(&["overlay"])
+                .build(),
+        )
         .invoke_handler(tauri::generate_handler![
             get_state,
             set_total,

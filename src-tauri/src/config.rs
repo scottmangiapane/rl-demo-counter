@@ -187,20 +187,45 @@ fn steam_libraries(root: &Path) -> impl Iterator<Item = PathBuf> {
     std::iter::once(root.to_owned()).chain(extra)
 }
 
+/// Folder under `%LOCALAPPDATA%` of the 2026 Epic launcher.
+pub const EPIC_LAUNCHER_2: &str = "com.epicgames.eglv2";
+
+/// "Sugar" is Rocket League's Epic app name.
+const EPIC_APP: &str = "Sugar";
+
 #[cfg(windows)]
 fn epic_installs() -> Vec<PathBuf> {
     let data = std::env::var_os("ProgramData").unwrap_or_else(|| r"C:\ProgramData".into());
     let manifests = PathBuf::from(data).join(r"Epic\EpicGamesLauncher\Data\Manifests");
-    fs::read_dir(manifests)
+    let old = fs::read_dir(manifests)
         .into_iter()
         .flatten()
         .flatten()
         .filter(|f| f.path().extension().is_some_and(|e| e == "item"))
         .filter_map(|f| serde_json::from_str::<serde_json::Value>(&fs::read_to_string(f.path()).ok()?).ok())
-        // "Sugar" is Rocket League's Epic app name.
-        .filter(|m| m["AppName"] == "Sugar" || m["DisplayName"] == "Rocket League")
-        .filter_map(|m| m["InstallLocation"].as_str().map(PathBuf::from))
-        .collect()
+        .filter(|m| m["AppName"] == EPIC_APP || m["DisplayName"] == "Rocket League")
+        .filter_map(|m| m["InstallLocation"].as_str().map(PathBuf::from));
+    let new = std::env::var_os("LOCALAPPDATA")
+        .and_then(|p| fs::read_to_string(PathBuf::from(p).join(EPIC_LAUNCHER_2).join("installations.jsonl")).ok())
+        .map(|log| epic_installs_in(&log))
+        .unwrap_or_default();
+    old.chain(new).collect()
+}
+
+/// Reads the new launcher's `installations.jsonl`, one install per line. If an
+/// install is listed twice the last line wins. Unfinished downloads are
+/// skipped: changing a file the launcher is still writing could break them.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn epic_installs_in(log: &str) -> Vec<PathBuf> {
+    let mut latest = std::collections::BTreeMap::new();
+    for m in log.lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()) {
+        if m["artifactId"] == EPIC_APP {
+            if let Some(dir) = m["dir"].as_str() {
+                latest.insert(m["installationId"].as_str().unwrap_or(dir).to_owned(), (m["complete"] == true, dir.to_owned()));
+            }
+        }
+    }
+    latest.into_values().filter(|(complete, _)| *complete).map(|(_, dir)| dir.into()).collect()
 }
 
 #[cfg(test)]
@@ -212,6 +237,18 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn finds_finished_installs_from_the_new_epic_launcher() {
+        let line = |complete: bool| {
+            format!(r#"{{"installationId":"1","complete":{complete},"dir":"C:\\Games\\rocketleague","artifactId":"Sugar"}}"#)
+        };
+        let head = r#"{"version":1,"entries":0}"#;
+        let other = r#"{"installationId":"2","complete":true,"dir":"C:\\Games\\other","artifactId":"Fortnite"}"#;
+        assert!(epic_installs_in(&format!("{head}\n{}\n{other}\n", line(false))).is_empty());
+        let log = format!("{head}\n{}\n{other}\n{}\n", line(false), line(true));
+        assert_eq!(epic_installs_in(&log), [PathBuf::from(r"C:\Games\rocketleague")]);
     }
 
     #[test]

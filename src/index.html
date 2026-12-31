@@ -6,49 +6,57 @@
     <link rel="stylesheet" href="./settings.css" />
   </head>
   <body>
-    <main>
-      <header>
-        <form id="total-form">
-          <label id="total-label" for="total">Career demos</label>
-          <div class="total-row">
-            <input id="total" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="0" />
-            <button id="save-total" type="submit">Save</button>
-          </div>
-          <p id="total-hint"></p>
-        </form>
-      </header>
+    <header>
+      <form id="total-form">
+        <label id="total-label" for="total">Career demos</label>
+        <div class="total-row">
+          <input id="total" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="0" aria-describedby="total-hint" />
+          <button id="cancel-total" type="button">Cancel</button>
+          <button id="save-total" class="primary" type="submit">Save</button>
+        </div>
+        <p id="total-hint"></p>
+      </form>
+      <p id="status" role="status"></p>
+    </header>
 
-      <div id="setup-rest">
-        <div id="notices"></div>
+    <div id="setup-rest">
+      <div id="notices"></div>
 
-        <section>
-          <h2>Overlay</h2>
-          <label class="row"><span>Show during matches</span><input type="checkbox" data-setting="showInMatch" /></label>
-          <label class="row"><span>Show between matches</span><input type="checkbox" data-setting="showBetween" /></label>
-          <label class="row"><span>Opacity</span><input type="range" min="0.2" max="1" step="0.05" data-setting="opacity" /></label>
-          <label class="row"><span>Size</span><input type="range" min="0.6" max="2.5" step="0.1" data-setting="scale" /></label>
-          <label class="row"><span>Position</span>
-            <select data-setting="position">
-              <option value="underBoost">Under the boost gauge</option>
-              <option value="bottomCenter">Bottom center</option>
-              <option value="bottomLeft">Bottom left</option>
-            </select>
-          </label>
-        </section>
-
-        <section>
-          <h2>Counting</h2>
-          <label class="row"><span>Include private matches<small>Applies to private matches already recorded, too</small></span><input type="checkbox" data-setting="includePrivate" /></label>
-          <label class="row"><span>Start when I sign in<small>Matches played while this is closed are missed</small></span><input type="checkbox" data-setting="startAtLogin" /></label>
-          <div class="row"><span>Player<small id="player"></small></span><button id="forget">Change</button></div>
-        </section>
-
-        <section>
-          <h2>Recent matches</h2>
-          <ul id="matches"></ul>
-        </section>
+      <div id="tabs" role="tablist">
+        <button role="tab" id="tab-matches" aria-controls="matches-panel">Matches</button>
+        <button role="tab" id="tab-settings" aria-controls="settings-panel">Settings</button>
       </div>
-    </main>
+
+      <main>
+        <section id="matches-panel" role="tabpanel" aria-labelledby="tab-matches">
+          <ul id="matches" class="card"></ul>
+        </section>
+
+        <section id="settings-panel" role="tabpanel" aria-labelledby="tab-settings">
+          <h2>Overlay</h2>
+          <div class="card">
+            <label class="row"><span>Show during matches</span><input type="checkbox" role="switch" data-setting="showInMatch" /></label>
+            <label class="row"><span>Show between matches</span><input type="checkbox" role="switch" data-setting="showBetween" /></label>
+            <label class="row"><span>Position</span>
+              <select data-setting="position">
+                <option value="underBoost">Under boost gauge</option>
+                <option value="bottomCenter">Bottom center</option>
+                <option value="bottomLeft">Bottom left</option>
+              </select>
+            </label>
+            <label class="row"><span>Size</span><input type="range" min="0.6" max="2.5" step="0.1" data-setting="scale" /><output></output></label>
+            <label class="row"><span>Opacity</span><input type="range" min="0.2" max="1" step="0.05" data-setting="opacity" /><output></output></label>
+          </div>
+
+          <h2>Counting</h2>
+          <div class="card">
+            <div class="row"><span>Player<small id="player"></small></span><button id="forget">Change</button></div>
+            <label class="row"><span>Include private matches<small>Also applies to ones already recorded</small></span><input type="checkbox" role="switch" data-setting="includePrivate" /></label>
+            <label class="row"><span>Start when I sign in<small>Matches played while this is closed are missed</small></span><input type="checkbox" role="switch" data-setting="startAtLogin" /></label>
+          </div>
+        </section>
+      </main>
+    </div>
     <script type="module" src="./settings.ts"></script>
   </body>
 </html>

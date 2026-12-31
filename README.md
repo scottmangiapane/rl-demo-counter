@@ -17,6 +17,12 @@ The app lives in the tray and starts when you sign in.
 The counter sits under the boost gauge, sized to the game window so it lines
 up the same at any resolution. Settings has two other spots to choose from.
 
+Your player is found from the Steam or Epic account signed in on this PC. If
+that fails, the app asks which player you are once you've joined a match.
+
+Linked Steam and Epic accounts share career stats, so the app counts matches
+from one of each. A second account on the same platform isn't counted.
+
 ## What counts
 
 | Match | Counted |
@@ -65,6 +71,10 @@ npm run tauri build         # on Windows, makes the installer
 On macOS, stand in for the game window and account with
 `RL_DEMO_RECT=0,0,1920,1080` and `RL_DEMO_ACCOUNT='Steam|76561190000000001|'`.
 Set `RL_DEMO_DATA` to a folder to keep test data apart from real data.
+
+On Windows the app looks up your real Steam or Epic account, so give the
+simulator that id in `RL_DEMO_ACCOUNT` (same format). If Rocket League is open
+it holds the port: set `PORT` for the simulator and `RL_DEMO_PORT` for the app.
 
 To build the Windows installer from macOS, install `llvm`, `makensis`,
 `cargo-xwin` and rustup's `x86_64-pc-windows-msvc` target and `llvm-tools`, then:

@@ -78,6 +78,9 @@ pub struct Ledger {
     pub next_id: u64,
     /// The account being counted, e.g. `Steam|7656…|0`.
     pub player_id: Option<String>,
+    /// The same player on other platforms. Linked Steam and Epic accounts
+    /// share one career, but matches carry the id of whichever was launched.
+    pub linked_ids: Vec<String>,
     pub player_name: Option<String>,
 }
 
@@ -134,7 +137,8 @@ pub struct Tracker {
     /// The game announced a fresh match since the last one ended. Needed
     /// because a private lobby can rematch without a new GUID.
     announced: bool,
-    /// Players in the current match when none could be identified as us.
+    /// Players in the latest match when none could be identified as us. Kept
+    /// after it ends: nobody reads settings in the middle of a match.
     pub unidentified: Vec<PlayerRef>,
     last_tick: u64,
 }
@@ -225,6 +229,7 @@ impl Tracker {
 
     pub fn set_player(&mut self, player: Option<PlayerRef>) {
         self.unidentified.clear();
+        self.ledger.linked_ids.clear();
         match player {
             Some(p) => {
                 self.ledger.player_id = Some(p.id);
@@ -255,11 +260,10 @@ impl Tracker {
         self.phase = Phase::None;
         self.current = None;
         self.announced = false;
-        self.unidentified.clear();
     }
 
     /// `accounts` are `Platform|Uid|` prefixes for accounts signed in on this
-    /// PC, used once to learn which player is us.
+    /// PC, used to learn which player is us.
     pub fn handle(&mut self, event: &str, data: &Value, now: u64, accounts: &[String]) {
         match event {
             "UpdateState" => self.tick(data, now, accounts),
@@ -334,7 +338,7 @@ impl Tracker {
 
         // Goal replays re-run old events; their numbers can't be trusted.
         if !flag(game, "bReplay") && kind != Kind::Offline {
-            if let Some((_, demos)) = self.find_me(data, accounts) {
+            if let Some(demos) = self.find_me(data, accounts) {
                 self.record(guid, kind, playlist, demos, now);
             }
         }
@@ -344,7 +348,7 @@ impl Tracker {
     }
 
     fn resume_finished(&mut self, guid: &str, data: &Value) {
-        let demos = self.find_me(data, &[]).map(|(_, d)| d);
+        let demos = self.find_me(data, &[]);
         if let Some(e) = self
             .ledger
             .entries
@@ -398,28 +402,39 @@ impl Tracker {
         }
     }
 
-    fn find_me(&mut self, data: &Value, accounts: &[String]) -> Option<(String, u32)> {
+    fn find_me(&mut self, data: &Value, accounts: &[String]) -> Option<u32> {
         let players = data.get("Players")?.as_array()?;
         let demos = |p: &Value| p.get("Demos").and_then(Value::as_u64).unwrap_or(0) as u32;
 
-        // Once learned, only that account counts: a match on another account
-        // goes to that account's career.
-        if let Some(id) = self.ledger.player_id.clone() {
-            let me = players.iter().find(|p| text(p, "PrimaryId") == id)?;
+        let known: Vec<&String> = self.ledger.player_id.iter().chain(&self.ledger.linked_ids).collect();
+        if let Some(me) = known.iter().find_map(|id| players.iter().find(|p| text(p, "PrimaryId") == **id)) {
             let name = text(me, "Name");
             if !name.is_empty() && self.ledger.player_name.as_deref() != Some(name) {
                 self.ledger.player_name = Some(name.to_owned());
             }
-            return Some((id, demos(me)));
+            return Some(demos(me));
         }
 
-        let mut mine = players
-            .iter()
-            .filter(|p| accounts.iter().any(|a| text(p, "PrimaryId").starts_with(a.as_str())));
+        // One account per platform: that is all that can be linked, so a
+        // second Steam account, say, is someone else's career.
+        let platform = |id: &str| id.split('|').next().unwrap_or_default().to_owned();
+        let taken: Vec<String> = known.iter().map(|id| platform(id)).collect();
+        let mut mine = players.iter().filter(|p| {
+            let id = text(p, "PrimaryId");
+            accounts.iter().any(|a| id.starts_with(a.as_str())) && !taken.contains(&platform(id))
+        });
         if let (Some(me), None) = (mine.next(), mine.next()) {
-            let id = text(me, "PrimaryId").to_owned();
-            self.set_player(Some(PlayerRef { id: id.clone(), name: text(me, "Name").to_owned() }));
-            return Some((id, demos(me)));
+            let (id, name) = (text(me, "PrimaryId").to_owned(), text(me, "Name").to_owned());
+            if self.ledger.player_id.is_none() {
+                self.set_player(Some(PlayerRef { id, name }));
+            } else {
+                self.ledger.linked_ids.push(id);
+                self.ledger.player_name = Some(name);
+            }
+            return Some(demos(me));
+        }
+        if self.ledger.player_id.is_some() {
+            return None;
         }
 
         self.unidentified = players
@@ -691,9 +706,32 @@ mod tests {
     }
 
     #[test]
+    fn linked_steam_and_epic_accounts_share_one_total() {
+        let accounts = ["Steam|1|".to_owned(), "Epic|5|".to_owned()];
+        let mut t = Tracker::new(Ledger { base: 100, ..Default::default() });
+        let one = |t: &mut Tracker, guid: &str, id: &str, demos: u32| {
+            let mut s = state(guid, 11, demos);
+            s["Players"][1]["PrimaryId"] = json!(id);
+            t.handle("UpdateState", &s, 1, &accounts);
+            end(t, guid);
+        };
+        one(&mut t, "a", ME, 2);
+        one(&mut t, "b", "Epic|5|0", 3);
+        one(&mut t, "c", ME, 1);
+        one(&mut t, "d", "Epic|5|0", 1);
+        assert_eq!(t.ledger.total(false), 107);
+        assert_eq!((t.ledger.player_id.as_deref(), &t.ledger.linked_ids[..]), (Some(ME), &["Epic|5|0".to_owned()][..]));
+        // Nobody of ours in the match: nothing to count.
+        one(&mut t, "e", "Epic|6|0", 9);
+        assert_eq!(t.ledger.total(false), 107);
+    }
+
+    #[test]
     fn offers_a_choice_when_nobody_matches() {
         let mut t = Tracker::new(Ledger::default());
         send(&mut t, "UpdateState", state("a", 11, 2));
+        // The question has to outlive the match, or it's never seen.
+        send(&mut t, "MatchDestroyed", json!({ "MatchGuid": "a" }));
         assert_eq!(t.unidentified.len(), 2);
         let me = t.unidentified[1].clone();
         t.set_player(Some(me));

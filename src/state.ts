@@ -43,7 +43,7 @@ export interface AppState {
 }
 
 /** Outside Tauri (plain `npm run dev` in a browser) there is no backend. */
-const native = "__TAURI_INTERNALS__" in window;
+export const native = "__TAURI_INTERNALS__" in window;
 
 const sample: AppState = {
   total: 12345, pending: 2, inMatch: true, visible: true, setupDone: true,
@@ -58,7 +58,10 @@ const sample: AppState = {
   ],
 };
 
+let draw: (s: AppState) => void = () => {};
+
 export async function watch(render: (s: AppState) => void): Promise<void> {
+  draw = render;
   if (!native) {
     const overrides = new URLSearchParams(location.search).get("state");
     render({ ...sample, ...(overrides ? JSON.parse(overrides) : {}) });
@@ -70,7 +73,9 @@ export async function watch(render: (s: AppState) => void): Promise<void> {
 
 /** Runs a command, then redraws from the result without waiting for a push. */
 export async function run(command: string, args: Record<string, unknown> = {}): Promise<void> {
-  if (native) await invoke(command, args);
+  if (!native) return;
+  await invoke(command, args);
+  draw(await invoke<AppState>("get_state"));
 }
 
 export const format = new Intl.NumberFormat("en-US").format;

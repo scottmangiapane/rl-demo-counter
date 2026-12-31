@@ -6,7 +6,7 @@ import { createServer } from "node:net";
 const speed = Number(process.argv[2] ?? 1);
 const port = Number(process.env.PORT ?? 49123);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms / speed));
-const ME = "Steam|76561190000000001|0";
+const ME = `${process.env.RL_DEMO_ACCOUNT ?? "Steam|76561190000000001|"}0`;
 let socket;
 
 function send(Event, data) {
