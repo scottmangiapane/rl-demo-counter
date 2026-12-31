@@ -6,10 +6,19 @@ Enter your current count once. The app then follows Rocket League's official
 [Stats API](https://www.rocketleague.com/en/developer/stats-api) and keeps its
 own copy in step with your career stats. It never touches the game process.
 
+<p>
+  <img src="docs/in-game.jpg" width="49%" alt="The counter at the bottom of the screen while playing" />
+  <img src="docs/scoreboard.jpg" width="49%" alt="The counter under the scoreboard" />
+  <img src="docs/above-boost.jpg" width="49%" alt="The counter above the boost gauge" />
+  <img src="docs/menu.jpg" width="49%" alt="The counter in the main menu" />
+</p>
+
+![The app's list of matches and its settings](docs/app.png)
+
 ## Setup
 
-1. Install the app from the repository's Releases page. The installer isn't
-   signed, so Windows may ask you to confirm: More info > Run anyway.
+1. Install the [latest release](https://github.com/scottmangiapane/rl-demo-counter/releases/latest).
+   It isn't signed, so Windows may ask you to confirm: More info > Run anyway.
 2. Enter Demolitions from your career stats.
 3. Restart Rocket League if it was open.
 4. Set Display Mode to Borderless. Nothing can draw over exclusive Fullscreen.
