@@ -1,6 +1,15 @@
-; Windows caches icons by file path, so after an update the taskbar can keep
-; showing the old one. Tell it these items changed (SHCNE_UPDATEITEM, by path).
-!macro NSIS_HOOK_POSTINSTALL
-  System::Call 'shell32::SHChangeNotify(i 0x2000, i 0x1005, w "$INSTDIR\${MAINBINARYNAME}.exe", p 0)'
-  System::Call 'shell32::SHChangeNotify(i 0x2000, i 0x1005, w "$SMPROGRAMS\${PRODUCTNAME}.lnk", p 0)'
+; Up to 0.3.0 the app was called RL Demo Count, which Windows sees as another
+; app. Uninstall it first. That keeps the count, which both store in one place.
+!macro NSIS_HOOK_PREINSTALL
+  !define OLDKEY "${MANUKEY}\RL Demo Count"
+  ReadRegStr $R0 HKCU "${OLDKEY}" ""
+  ${If} $R0 != ""
+    ${If} ${FileExists} "$R0\uninstall.exe"
+      ExecWait '"$R0\uninstall.exe" /S _?=$R0'
+      Delete "$R0\uninstall.exe"
+      RMDir "$R0"
+    ${EndIf}
+    DeleteRegKey HKCU "${OLDKEY}"
+  ${EndIf}
 !macroend
+

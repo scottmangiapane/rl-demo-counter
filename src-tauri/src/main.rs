@@ -5,6 +5,7 @@ mod config;
 mod game;
 mod launchers;
 mod overlay;
+mod startup;
 mod state;
 mod stats_api;
 mod store;
@@ -48,7 +49,14 @@ fn main() {
             };
             fs::create_dir_all(&dir)?;
             let shared = Shared::open(dir);
-            let show = !shared.lock().setup_done || !std::env::args().any(|a| a == HIDDEN);
+            let (setup_done, start_at_login) = {
+                let core = shared.lock();
+                (core.setup_done, core.settings.start_at_login)
+            };
+            if setup_done && start_at_login {
+                startup::restore(app.handle());
+            }
+            let show = !setup_done || !std::env::args().any(|a| a == HIDDEN);
             app.manage(shared.clone());
             build_settings(app, show)?;
             overlay::build(app)?;
@@ -65,7 +73,7 @@ fn main() {
 
 fn build_settings(app: &tauri::App, show: bool) -> tauri::Result<()> {
     let settings = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
-        .title("RL Demo Count")
+        .title("RL Demo Counter")
         .inner_size(420.0, 730.0)
         .min_inner_size(360.0, 480.0)
         .center()
@@ -104,7 +112,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let quit = MenuItem::with_id(app, "quit", "Quit (stops counting)", true, None::<&str>)?;
     TrayIconBuilder::new()
         .icon(app.default_window_icon().expect("bundled icon").clone())
-        .tooltip("RL Demo Count")
+        .tooltip("RL Demo Counter")
         .menu(&Menu::with_items(app, &[&open, &quit])?)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {

@@ -1,9 +1,8 @@
 //! What the settings window can ask for.
 
-use crate::{state::Shared, store::Settings};
+use crate::{startup, state::Shared, store::Settings};
 use serde_json::{json, Value};
 use tauri::{AppHandle, State};
-use tauri_plugin_autostart::ManagerExt;
 
 #[tauri::command]
 pub fn get_state(shared: State<Shared>) -> Value {
@@ -26,7 +25,7 @@ pub fn set_total(app: AppHandle, shared: State<Shared>, total: u64) {
     let start = core.settings.start_at_login;
     drop(core);
     if first {
-        start_at_login(&app, start);
+        startup::set(&app, start);
     }
 }
 
@@ -38,7 +37,7 @@ pub fn set_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
     let start = core.settings.start_at_login;
     drop(core);
     if start != before {
-        start_at_login(&app, start);
+        startup::set(&app, start);
     }
 }
 
@@ -55,13 +54,4 @@ pub fn set_counted(shared: State<Shared>, id: u64, counted: bool) {
     let mut core = shared.lock();
     core.tracker.set_counted(id, counted);
     core.save();
-}
-
-fn start_at_login(app: &AppHandle, on: bool) {
-    // A dev build would register a path that disappears.
-    if cfg!(debug_assertions) {
-        return;
-    }
-    let launcher = app.autolaunch();
-    let _ = if on { launcher.enable() } else { launcher.disable() };
 }

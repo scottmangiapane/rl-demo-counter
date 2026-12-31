@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "RL Demo Count",
+  "productName": "RL Demo Counter",
   "identifier": "com.scottmangiapane.rldemocount",
   "build": {
     "beforeDevCommand": "npm run dev",

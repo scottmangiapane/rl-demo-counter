@@ -150,7 +150,7 @@ mod tests {
     use std::slice::from_ref;
 
     fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("rl-demo-count-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rl-demo-counter-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir

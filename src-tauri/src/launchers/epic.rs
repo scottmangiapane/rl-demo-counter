@@ -72,7 +72,7 @@ mod tests {
     #[test]
     fn finds_accounts_from_both_launchers() {
         let (a, b) = ("0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210");
-        let root = std::env::temp_dir().join(format!("rl-demo-count-epic-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("rl-demo-counter-epic-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let old = root.join(r"EpicGamesLauncher\Saved\Data");
         fs::create_dir_all(&old).unwrap();

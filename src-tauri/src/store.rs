@@ -13,19 +13,17 @@ use std::{
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Position {
-    TopLeft,
-    TopCenter,
-    TopRight,
-    MiddleLeft,
-    MiddleRight,
-    BottomLeft,
     /// `underBoost` was the default up to 0.2.0.
     #[default]
     #[serde(alias = "underBoost")]
     BottomCenter,
-    BottomRight,
-    /// Centred on top of the boost gauge, at the game's default HUD size.
+    #[serde(alias = "topCenter")]
+    UnderScoreboard,
     AboveBoost,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
 }
 
 /// Whether and where the overlay shows: a position, then a nudge from there
@@ -138,7 +136,7 @@ mod tests {
 
     #[test]
     fn round_trips_and_falls_back_to_the_backup() {
-        let dir = std::env::temp_dir().join(format!("rl-demo-count-store-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("rl-demo-counter-store-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let (store, mut saved) = Store::open(&dir);

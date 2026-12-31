@@ -1,4 +1,4 @@
-# RL Demo Count
+# RL Demo Counter
 
 Your career demolition count, on screen in Rocket League. Windows only.
 
@@ -15,7 +15,7 @@ own copy in step with your career stats. It never touches the game process.
 4. Set Display Mode to Borderless. Nothing can draw over exclusive Fullscreen.
 
 The app lives in the tray and starts when you sign in. The counter can go in
-nine places, chosen separately for during and between matches, each with an
+seven places, chosen separately for during and between matches, each with an
 offset for custom HUD sizes or other overlays.
 
 You are recognized by the Steam or Epic account signed in on this PC. If that
