@@ -50,9 +50,6 @@ pub struct Entry {
     /// The player's manual decision, which beats the rules.
     #[serde(default)]
     pub counted_override: Option<bool>,
-    /// Up to 0.1.7: already part of `base`. Undone when loaded.
-    #[serde(default, skip_serializing)]
-    settled: bool,
 }
 
 impl Entry {
@@ -78,21 +75,12 @@ pub struct Ledger {
 }
 
 impl Ledger {
-    fn from_matches(&self) -> i64 {
+    fn matches_total(&self) -> i64 {
         self.entries.iter().filter(|e| e.counted()).map(|e| i64::from(e.demos)).sum()
     }
 
     pub fn total(&self) -> u64 {
-        (self.base + self.from_matches()).max(0) as u64
-    }
-
-    fn unsettle(&mut self) {
-        for e in self.entries.iter_mut().filter(|e| e.settled) {
-            e.settled = false;
-            if e.counted() {
-                self.base -= i64::from(e.demos);
-            }
-        }
+        (self.base + self.matches_total()).max(0) as u64
     }
 }
 
@@ -138,7 +126,7 @@ fn flag(v: &Value, key: &str) -> bool {
     v.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
 
-pub fn classify(guid: &str, playlist: Option<i64>) -> Kind {
+fn classify(guid: &str, playlist: Option<i64>) -> Kind {
     match playlist {
         // The API only sets a GUID for online and LAN matches.
         _ if guid.is_empty() => Kind::Offline,
@@ -152,8 +140,7 @@ pub fn classify(guid: &str, playlist: Option<i64>) -> Kind {
 }
 
 impl Tracker {
-    pub fn new(mut ledger: Ledger) -> Self {
-        ledger.unsettle();
+    pub fn new(ledger: Ledger) -> Self {
         Self {
             ledger,
             phase: Phase::None,
@@ -195,7 +182,7 @@ impl Tracker {
     /// The player typed in their career total. Every match keeps its own
     /// setting; only the base moves to make the sum come out right.
     pub fn set_total(&mut self, total: u64) {
-        self.ledger.base = total as i64 - self.ledger.from_matches();
+        self.ledger.base = total as i64 - self.ledger.matches_total();
         self.changed = true;
     }
 
@@ -259,11 +246,7 @@ impl Tracker {
             "MatchCreated" | "MatchInitialized" => self.announced = true,
             "MatchEnded" => {
                 let winner = data.get("WinnerTeamNum").and_then(Value::as_i64);
-                let status = if winner.is_some_and(|w| w < 0) {
-                    Status::NoContest
-                } else {
-                    Status::Finished
-                };
+                let status = if winner.is_some_and(|w| w < 0) { Status::NoContest } else { Status::Finished };
                 self.finish(text(data, "MatchGuid"), status);
             }
             // Final frame is in; freeze the count.
@@ -329,13 +312,7 @@ impl Tracker {
 
     fn resume_finished(&mut self, guid: &str, data: &Value) {
         let demos = self.find_me(data, &[]);
-        if let Some(e) = self
-            .ledger
-            .entries
-            .iter_mut()
-            .rev()
-            .find(|e| !guid.is_empty() && e.guid == guid)
-        {
+        if let Some(e) = self.ledger.entries.iter_mut().rev().find(|e| !guid.is_empty() && e.guid == guid) {
             if e.status == Status::Unfinished {
                 e.status = Status::Finished;
                 e.demos = e.demos.max(demos.unwrap_or(0));
@@ -368,7 +345,6 @@ impl Tracker {
                         demos: 0,
                         status: Status::Unfinished,
                         counted_override: None,
-                        settled: false,
                     });
                     Some(id)
                 }
@@ -679,25 +655,6 @@ mod tests {
         assert_eq!(t.ledger.total(), 2);
         t.set_counted(0, false);
         assert_eq!(t.ledger.total(), 0);
-    }
-
-    #[test]
-    fn totals_survive_the_move_from_settled_matches() {
-        let entry = |id: u64, demos: u32, settled: bool, status: &str| {
-            json!({ "id": id, "guid": id.to_string(), "startedAt": 0, "kind": "online", "playlist": 10,
-                    "demos": demos, "status": status, "countedOverride": null, "settled": settled })
-        };
-        let ledger: Ledger = serde_json::from_value(json!({
-            "base": 1000, "foldedPrivate": 9,
-            "entries": [entry(0, 5, true, "finished"), entry(1, 7, true, "unfinished"), entry(2, 8, false, "finished")],
-        }))
-        .unwrap();
-        let mut t = Tracker::new(ledger);
-        assert_eq!(t.ledger.total(), 1008);
-        let again: Ledger = serde_json::from_value(serde_json::to_value(&t.ledger).unwrap()).unwrap();
-        assert_eq!(Tracker::new(again).ledger.total(), 1008);
-        t.set_counted(0, false);
-        assert_eq!(t.ledger.total(), 1003);
     }
 
     #[test]

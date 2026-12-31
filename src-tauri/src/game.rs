@@ -2,6 +2,18 @@
 //! Reads only the window list and process list; never opens the game process,
 //! so there is nothing for anti-cheat to object to.
 
+use windows_sys::Win32::{
+    Foundation::{CloseHandle, INVALID_HANDLE_VALUE, POINT, RECT},
+    Graphics::Gdi::ClientToScreen,
+    System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+    },
+    UI::{
+        Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN},
+        WindowsAndMessaging::{GetClientRect, GetForegroundWindow, GetWindowThreadProcessId},
+    },
+};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rect {
     pub x: i32,
@@ -19,17 +31,7 @@ pub struct Probe {
     pub exclusive: bool,
 }
 
-#[cfg(windows)]
 pub fn probe() -> Probe {
-    use windows_sys::Win32::{
-        Foundation::{POINT, RECT},
-        Graphics::Gdi::ClientToScreen,
-        UI::{
-            Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN},
-            WindowsAndMessaging::{GetClientRect, GetForegroundWindow, GetWindowThreadProcessId},
-        },
-    };
-
     let games = game_pids();
     if games.is_empty() {
         return Probe::default();
@@ -54,14 +56,7 @@ pub fn probe() -> Probe {
     out
 }
 
-#[cfg(windows)]
 fn game_pids() -> Vec<u32> {
-    use windows_sys::Win32::{
-        Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
-        System::Diagnostics::ToolHelp::{
-            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
-        },
-    };
     // SAFETY: standard snapshot walk; `dwSize` is set and the handle closed.
     unsafe {
         let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -82,14 +77,4 @@ fn game_pids() -> Vec<u32> {
         CloseHandle(snapshot);
         found
     }
-}
-
-/// Development stand-in: pretend the game fills a 16:9 window.
-#[cfg(not(windows))]
-pub fn probe() -> Probe {
-    let rect = std::env::var("RL_DEMO_RECT").ok().and_then(|v| {
-        let n: Vec<i32> = v.split(',').filter_map(|n| n.trim().parse().ok()).collect();
-        (n.len() == 4).then(|| Rect { x: n[0], y: n[1], w: n[2], h: n[3] })
-    });
-    Probe { running: rect.is_some(), rect, exclusive: false }
 }

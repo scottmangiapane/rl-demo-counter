@@ -1,12 +1,10 @@
-//! Window details that Tauri doesn't cover on Windows.
+//! Window details that Tauri doesn't cover.
 
-#[cfg(windows)]
 use windows_sys::Win32::{Foundation::HWND, UI::WindowsAndMessaging::*};
 
 /// Puts the overlay back above the window in front, and says whether it had
 /// to. A window can keep its always-on-top flag and still end up underneath
 /// the game, and Tauri ignores the request when the flag is already set.
-#[cfg(windows)]
 pub fn keep_above(overlay: HWND, below: HWND) -> bool {
     // SAFETY: queries and a move on window handles; stale ones make them fail.
     unsafe {
@@ -25,7 +23,6 @@ pub fn keep_above(overlay: HWND, below: HWND) -> bool {
     }
 }
 
-#[cfg(windows)]
 pub fn in_front() -> HWND {
     // SAFETY: no arguments, may return null.
     unsafe { GetForegroundWindow() }
@@ -33,7 +30,6 @@ pub fn in_front() -> HWND {
 
 /// Sets the large icon, which the taskbar and Alt+Tab use. Tauri only sets the
 /// small one in the title bar.
-#[cfg(windows)]
 pub fn set_large_icon(window: HWND) {
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     /// The id tauri-build gives the app icon.
@@ -41,14 +37,15 @@ pub fn set_large_icon(window: HWND) {
     // SAFETY: loads our own resource; a shared icon is never freed.
     unsafe {
         let size = GetSystemMetrics(SM_CXICON);
-        let icon = LoadImageW(GetModuleHandleW(std::ptr::null()), APP_ICON as *const u16, IMAGE_ICON, size, size, LR_SHARED);
+        let icon =
+            LoadImageW(GetModuleHandleW(std::ptr::null()), APP_ICON as *const u16, IMAGE_ICON, size, size, LR_SHARED);
         if !icon.is_null() {
             SendMessageW(window, WM_SETICON, ICON_BIG as usize, icon as isize);
         }
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::ptr::null;
@@ -62,8 +59,17 @@ mod tests {
                 let style = WS_POPUP | WS_VISIBLE;
                 CreateWindowExW(
                     WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
-                    class.as_ptr(), null(), style, -30_000, -30_000, 10, 10,
-                    std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), null(),
+                    class.as_ptr(),
+                    null(),
+                    style,
+                    -30_000,
+                    -30_000,
+                    10,
+                    10,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    null(),
                 )
             };
             let (overlay, game) = (make(), make());

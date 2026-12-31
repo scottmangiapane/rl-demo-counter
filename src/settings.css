@@ -45,14 +45,14 @@ button, select {
 }
 button:hover, select:hover { background: var(--hover); }
 button:active { opacity: 0.8; }
-button.primary { color: var(--on-accent); background: var(--accent); border-color: transparent; }
-button.primary:hover { filter: brightness(1.08); }
+#save-total { color: var(--on-accent); background: var(--accent); border-color: transparent; }
+#save-total:hover { filter: brightness(1.08); }
 :focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
 
 /* Count */
 header { padding: 16px 20px 12px; }
 #total-label { color: var(--dim); }
-.total-row { display: flex; align-items: center; gap: 8px; margin: 2px 0 4px -9px; }
+#total-row { display: flex; align-items: center; gap: 8px; margin: 2px 0 4px -9px; }
 #total {
   flex: 1;
   min-width: 0;
@@ -81,15 +81,14 @@ header { padding: 16px 20px 12px; }
 #status.on::before { background: var(--good); }
 
 /* First run: only the count, centred. */
-body.setup { justify-content: center; }
-.setup #status { display: none; }
+.setup { justify-content: center; }
+.setup #status, .setup header ~ * { display: none !important; }
 .setup #total-label { font-size: 20px; line-height: 28px; font-weight: 600; color: var(--text); }
-.setup .total-row { margin: 12px 0; }
+.setup #total-row { margin: 12px 0; }
 
-#setup-rest { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #notices { display: grid; gap: 8px; padding: 0 20px; }
-.notice { padding: 10px 12px; background: var(--warn-bg); border-radius: 6px; }
 #notices:not(:empty) { margin-bottom: 8px; }
+.notice { padding: 10px 12px; background: var(--warn-bg); border-radius: 6px; }
 .choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 
 #tabs { display: flex; gap: 20px; padding: 0 20px; border-bottom: 1px solid var(--line); }
@@ -105,13 +104,14 @@ body.setup { justify-content: center; }
 #tabs button:hover { color: var(--text); }
 #tabs button[aria-selected="true"] { color: var(--text); font-weight: 600; border-color: var(--accent); }
 
-main { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 16px 20px 20px; }
-h2 { margin: 20px 0 8px; font-size: 14px; font-weight: 600; }
-h2:first-child { margin-top: 0; }
-.card { margin: 0; padding: 0; list-style: none; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+#panels { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 16px 20px 20px; }
+section + section { margin-top: 20px; }
+h2 { margin-bottom: 8px; font-size: 14px; font-weight: 600; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
 .row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 14px; }
 .row + .row { border-top: 1px solid var(--line); }
 .row > span { flex: 1; min-width: 0; }
+.row > label { display: flex; align-items: center; gap: 6px; color: var(--dim); }
 
 input[role="switch"] {
   appearance: none;
@@ -139,7 +139,6 @@ input[role="switch"]:checked::after { background: var(--on-accent); transform: t
 input[type="range"] { flex: 0 1 150px; min-width: 0; accent-color: var(--accent); }
 output { width: 40px; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
 
-.offset { display: flex; align-items: center; gap: 6px; color: var(--dim); }
 input[type="number"] {
   width: 68px;
   min-height: 32px;
@@ -151,20 +150,14 @@ input[type="number"] {
   border-radius: 4px;
 }
 
-/* Matches: one grid for the heading and every row, so the columns line up. */
-#columns, .match { display: grid; grid-template-columns: 1fr 56px 60px; align-items: center; column-gap: 8px; padding: 8px 14px; }
-#columns { position: sticky; top: -16px; z-index: 1; margin-top: -16px; padding-block: 12px 6px; background: var(--bg); font-size: 12px; line-height: 16px; color: var(--dim); }
-#columns span + span, .match .demos { text-align: center; }
-.match input, .match .live { justify-self: center; }
-.match { min-height: 52px; background: var(--card); border: 1px solid var(--line); border-top-width: 0; content-visibility: auto; contain-intrinsic-size: auto 53px; }
-.day { margin: 16px 0 6px; font-size: 13px; line-height: 18px; font-weight: 600; }
-.day:first-child { margin-top: 4px; }
-.day + .match { border-top-width: 1px; border-radius: 8px 8px 0 0; }
-.match:has(+ .day), .match:last-child { border-radius: 0 0 8px 8px; }
-.day + .match:has(+ .day), .day + .match:last-child { border-radius: 8px; }
-.match .demos { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.match.skipped .demos { color: var(--dim); font-weight: 400; }
-#matches .empty { padding: 40px 24px; color: var(--dim); text-align: center; }
+/* Matches: the heading and every row share one grid, so the columns line up. */
+#columns, .match { display: grid; grid-template-columns: 1fr 56px 60px; column-gap: 8px; }
+#columns { position: sticky; top: -16px; z-index: 1; margin-top: -16px; padding: 12px 15px 6px; background: var(--bg); font-size: 12px; line-height: 16px; color: var(--dim); }
+#columns > :not(:first-child), .match > :not(:first-child) { justify-self: center; }
+.match { content-visibility: auto; contain-intrinsic-size: auto 53px; }
+.demos { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.skipped .demos { color: var(--dim); font-weight: 400; }
+#no-matches { padding: 40px 24px; color: var(--dim); text-align: center; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 @media (forced-colors: active) { input[role="switch"] { appearance: auto; } input[role="switch"]::after { display: none; } }

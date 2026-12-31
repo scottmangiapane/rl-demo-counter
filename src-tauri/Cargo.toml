@@ -1,27 +1,21 @@
 [package]
 name = "rl-demo-count"
-version = "0.2.0"
+version = "0.3.0"
 description = "Your career demolition count, on screen in Rocket League"
 license = "MIT"
 edition = "2021"
-
-[lib]
-name = "rl_demo_count_lib"
-crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["macos-private-api", "tray-icon"] }
+dirs = "6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-window-state = "2"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-dirs = "6"
-
-[target.'cfg(windows)'.dependencies]
 winreg = "0.55"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",

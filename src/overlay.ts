@@ -1,8 +1,8 @@
-import { format, watch } from "./state";
+import { format, watch } from "./backend";
+import { $ } from "./dom";
 
-const $ = (id: string) => document.getElementById(id)!;
 const counter = $("counter");
-let shown: number | null = null;
+let shown = Infinity;
 
 void watch((s) => {
   $("number").textContent = format(s.total);
@@ -11,9 +11,9 @@ void watch((s) => {
   if (s.visible) document.body.dataset.align = s.align;
   counter.classList.toggle("hidden", !s.visible);
   // Flash for demos, not for corrections typed into settings.
-  if (shown !== null && s.total > shown && s.inMatch) {
+  if (s.total > shown && s.inMatch) {
     counter.classList.remove("bump");
-    void counter.offsetWidth;
+    void counter.offsetWidth; // Restarts the animation if one is running.
     counter.classList.add("bump");
   }
   shown = s.total;

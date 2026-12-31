@@ -3,7 +3,7 @@
 //! cut can't lose the count.
 
 use crate::tracker::Ledger;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::{
     fs,
     io::{self, Write},
@@ -13,24 +13,27 @@ use std::{
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Position {
-    /// Centred under the boost gauge, at the game's default HUD size.
-    #[default]
-    UnderBoost,
     TopLeft,
     TopCenter,
     TopRight,
     MiddleLeft,
     MiddleRight,
     BottomLeft,
+    /// `underBoost` was the default up to 0.2.0.
+    #[default]
+    #[serde(alias = "underBoost")]
     BottomCenter,
     BottomRight,
+    /// Centred on top of the boost gauge, at the game's default HUD size.
+    AboveBoost,
 }
 
-/// Where the overlay goes: a position, then a nudge from there for custom HUD
-/// sizes and other overlays.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+/// Whether and where the overlay shows: a position, then a nudge from there
+/// for custom HUD sizes and other overlays.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct Spot {
+pub struct Placement {
+    pub show: bool,
     pub position: Position,
     /// Percent of the game's width, positive to the right.
     pub x: f64,
@@ -38,52 +41,61 @@ pub struct Spot {
     pub y: f64,
 }
 
+impl Default for Placement {
+    fn default() -> Self {
+        Self { show: true, position: Position::default(), x: 0.0, y: 0.0 }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
-    pub show_in_match: bool,
-    pub show_between: bool,
-    pub in_match: Spot,
-    pub between: Spot,
+    pub in_match: Placement,
+    pub between: Placement,
     pub opacity: f64,
     pub scale: f64,
     pub start_at_login: bool,
-    /// Up to 0.1.7: one position for both. Moved into the spots when loaded.
-    #[serde(skip_serializing)]
-    position: Option<Position>,
-}
-
-impl Settings {
-    fn upgrade(&mut self) {
-        if let Some(position) = self.position.take() {
-            self.in_match.position = position;
-            self.between.position = position;
-        }
-    }
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            show_in_match: true,
-            show_between: true,
-            in_match: Spot::default(),
-            between: Spot::default(),
+            in_match: Placement::default(),
+            between: Placement::default(),
             opacity: 0.75,
             scale: 1.0,
             start_at_login: true,
-            position: None,
         }
+    }
+}
+
+impl Settings {
+    /// The same limits as the controls in settings.html.
+    pub fn clamped(mut self) -> Self {
+        for placement in [&mut self.in_match, &mut self.between] {
+            placement.x = placement.x.clamp(-100.0, 100.0);
+            placement.y = placement.y.clamp(-100.0, 100.0);
+        }
+        self.opacity = self.opacity.clamp(0.2, 1.0);
+        self.scale = self.scale.clamp(0.6, 2.5);
+        self
     }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Saved {
-    /// False until the player has entered their starting count.
     pub setup_done: bool,
+    #[serde(deserialize_with = "or_default")]
     pub settings: Settings,
     pub ledger: Ledger,
+}
+
+/// Settings this version can't read, say from a newer one, go back to their
+/// defaults rather than taking the count down with them.
+fn or_default<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Settings, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 pub struct Store {
@@ -94,30 +106,25 @@ impl Store {
     pub fn open(dir: &Path) -> (Self, Saved) {
         let path = dir.join("demo-count.json");
         let read = |p: &Path| serde_json::from_slice::<Saved>(&fs::read(p).ok()?).ok();
-        let mut saved = read(&path);
-        if saved.is_none() {
+        let saved = read(&path).or_else(|| {
             // If it exists but is unreadable, set it aside so the next save
             // can't copy it over the good backup.
             let _ = fs::rename(&path, path.with_extension("json.broken"));
-            saved = read(&path.with_extension("json.bak"));
-        }
-        let mut saved = saved.unwrap_or_default();
-        saved.settings.upgrade();
-        (Self { path }, saved)
+            read(&path.with_extension("json.bak"))
+        });
+        (Self { path }, saved.unwrap_or_default())
     }
 
     pub fn save(&self, saved: &Saved) -> io::Result<()> {
-        fs::create_dir_all(self.path.parent().expect("file has a parent"))?;
         let temp = self.path.with_extension("json.tmp");
-        let mut f = fs::File::create(&temp)?;
-        f.write_all(&serde_json::to_vec(saved)?)?;
-        f.sync_all()?;
-        drop(f);
+        let mut file = fs::File::create(&temp)?;
+        file.write_all(&serde_json::to_vec(saved)?)?;
+        file.sync_all()?;
+        drop(file);
         if self.path.exists() {
             fs::copy(&self.path, self.path.with_extension("json.bak"))?;
         }
-        fs::rename(&temp, &self.path)?;
-        Ok(())
+        fs::rename(&temp, &self.path)
     }
 }
 
@@ -125,10 +132,15 @@ impl Store {
 mod tests {
     use super::*;
 
+    fn parse(json: &str) -> Saved {
+        serde_json::from_str(json).unwrap()
+    }
+
     #[test]
     fn round_trips_and_falls_back_to_the_backup() {
         let dir = std::env::temp_dir().join(format!("rl-demo-count-store-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
         let (store, mut saved) = Store::open(&dir);
         assert!(!saved.setup_done);
         saved.setup_done = true;
@@ -136,28 +148,31 @@ mod tests {
         store.save(&saved).unwrap();
         saved.ledger.base = 6;
         store.save(&saved).unwrap();
-        assert_eq!(Store::open(&dir).1.ledger.base, 6);
+        assert_eq!(Store::open(&dir).1, saved);
         fs::write(dir.join("demo-count.json"), "{ nope").unwrap();
         assert_eq!(Store::open(&dir).1.ledger.base, 5);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn older_files_gain_new_settings() {
-        let s: Saved = serde_json::from_str(r#"{"setupDone":true,"settings":{"opacity":0.5}}"#).unwrap();
-        assert_eq!(s.settings.opacity, 0.5);
-        assert!(s.settings.show_in_match);
-        // 0.1.0 stored a dragged position; it must not make the file unreadable.
-        let s: Saved = serde_json::from_str(
-            r#"{"setupDone":true,"ledger":{"base":7},"settings":{"spot":{"from_right":true,"x":0.1,"from_bottom":true,"y":0.1},"betweenSpot":null}}"#,
-        )
-        .unwrap();
-        assert_eq!((s.ledger.base, s.settings.in_match.position), (7, Position::UnderBoost));
+    fn missing_settings_get_their_defaults() {
+        let saved = parse(r#"{"setupDone":true,"settings":{"opacity":0.5,"between":{"position":"topLeft"}}}"#);
+        assert_eq!(saved.settings.opacity, 0.5);
+        assert_eq!(saved.settings.between, Placement { position: Position::TopLeft, ..Default::default() });
+        assert_eq!(saved.settings.in_match, Placement::default());
     }
+
     #[test]
-    fn one_position_becomes_two() {
-        let mut s: Settings = serde_json::from_str(r#"{"position":"bottomLeft","includePrivate":true}"#).unwrap();
-        s.upgrade();
-        assert_eq!((s.in_match.position, s.between.position), (Position::BottomLeft, Position::BottomLeft));
-        assert!(!serde_json::to_string(&s).unwrap().contains(r#""position":null"#));
+    fn unreadable_settings_never_cost_the_count() {
+        let saved = parse(r#"{"setupDone":true,"ledger":{"base":7},"settings":{"inMatch":{"position":"moon"}}}"#);
+        assert!(saved.setup_done);
+        assert_eq!((saved.ledger.base, saved.settings), (7, Settings::default()));
+    }
+
+    #[test]
+    fn the_old_default_position_becomes_the_new_one() {
+        let saved = parse(r#"{"settings":{"scale":1.5,"inMatch":{"position":"underBoost","x":2}}}"#);
+        assert_eq!(saved.settings.scale, 1.5);
+        assert_eq!(saved.settings.in_match, Placement { x: 2.0, ..Default::default() });
     }
 }

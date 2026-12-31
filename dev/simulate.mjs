@@ -1,6 +1,5 @@
 // Pretends to be Rocket League's Stats API: `npm run simulate [-- speed]`.
-// Plays one of each kind of match, then exits. With a starting count of 1000,
-// the app should end on 1008.
+// Plays one of each kind of match, then exits. A count of 1000 ends on 1008.
 import { createServer } from "node:net";
 
 const speed = Number(process.argv[2] ?? 1);

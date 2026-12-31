@@ -13,7 +13,7 @@ body {
   cursor: default;
 }
 
-/* PAD in lib.rs, as a share of the window: 3% of 13%. */
+/* GLOW in overlay.rs, as a share of the window: 3% of 13%. */
 body[data-align="left"] { justify-content: start; padding-left: 23.1vh; }
 body[data-align="right"] { justify-content: end; padding-right: 23.1vh; }
 

@@ -2,87 +2,93 @@
 
 Your career demolition count, on screen in Rocket League. Windows only.
 
-Enter your current count once. The app then watches Rocket League's official
+Enter your current count once. The app then follows Rocket League's official
 [Stats API](https://www.rocketleague.com/en/developer/stats-api) and keeps its
-own copy in step with your career stats. It does not touch the game process.
+own copy in step with your career stats. It never touches the game process.
 
 ## Setup
 
-1. Install and open the app, then enter Demolitions from your career stats.
-2. Restart Rocket League if it was open.
-3. Set Display Mode to Borderless. Nothing can draw over exclusive Fullscreen.
+1. Install the app from the repository's Releases page. The installer isn't
+   signed, so Windows may ask you to confirm: More info > Run anyway.
+2. Enter Demolitions from your career stats.
+3. Restart Rocket League if it was open.
+4. Set Display Mode to Borderless. Nothing can draw over exclusive Fullscreen.
 
-The app lives in the tray and starts when you sign in.
+The app lives in the tray and starts when you sign in. The counter can go in
+nine places, chosen separately for during and between matches, each with an
+offset for custom HUD sizes or other overlays.
 
-The counter sits under the boost gauge, sized to the game window so it lines
-up the same at any resolution. Settings has eight other positions, set
-separately for during and between matches, each with an X and Y offset for
-custom HUD sizes or other overlays.
-
-Your player is found from the Steam or Epic account signed in on this PC. If
-that fails, the app asks which player you are once you've joined a match.
-
-Linked Steam and Epic accounts share career stats, so the app counts matches
-from one of each. A second account on the same platform isn't counted.
+You are recognized by the Steam or Epic account signed in on this PC. If that
+fails, the app asks which player you are. Linked Steam and Epic accounts share
+career stats, so one of each is counted.
 
 ## What counts
 
 | Match | Counted |
 | --- | --- |
-| Online match you finish, including new limited-time modes | Yes |
+| Online match you finish, including limited-time modes | Yes |
 | Match you leave and don't rejoin | No |
 | No contest | No |
-| Private match | No, but you can switch one on |
+| Private match | No, see below |
 | Offline, freeplay, training, workshop | No |
 | Replay from match history | No |
 
-Demos show right away, then drop off again if you leave the match early.
-Any match can be switched on or off by hand. Editing the total changes the
-number and nothing else: matches keep their switches, and flipping one adds or
-removes that match's demos.
+Demos show right away, then drop off again if you leave the match early. Any
+match can be switched on or off by hand, which adds or removes its demos.
+Editing the total changes only the total.
 
-**Private matches:** Psyonix describes career stats as coming from online play
-and doesn't mention private matches either way, so they are listed but not
-counted.
+- **Private matches** are listed but off. Psyonix describes career stats as
+  coming from online play and doesn't mention private matches either way.
+- **Exterminations** aren't tracked. The API has no running count of them, so a
+  missed one could never be recovered.
+- **Matches played while the app is closed**, or on another device, are missed.
+  Edit the total to correct for them.
 
-**Exterminations** aren't tracked. The API sends them only as one-off events,
-with no running count, so a missed event could never be recovered.
+## Your data
 
-## How it stays right
+Everything is in `%APPDATA%\com.scottmangiapane.rldemocount`: the count in
+`demo-count.json`, and a log for working out why a count is off in
+`events.jsonl`.
 
-- The API reports demos per match, so each match is stored as a final number
-  rather than counted up. Reconnects and restarts can't double count.
-- Game updates can switch the Stats API back off. The app checks for that
-  whenever the game is closed and switches it back on.
-- Matches played while the app is closed, or on another device, are missed.
-  Edit the count to correct for them.
-
-Data is in `%APPDATA%\com.scottmangiapane.rldemocount`: `demo-count.json` is
-the count, and `events.jsonl` is a log for working out why a count is off.
+The Stats API is off by default, so the app sets `PacketSendRate` in the
+game's `TAStatsAPI.ini` or `DefaultStatsAPI.ini`, and does so again when an
+update resets it. The original is kept beside it as `.ini.bak`.
 
 ## Development
+
+Needs [Node](https://nodejs.org) and [Rust](https://rustup.rs) on Windows.
 
 ```sh
 npm install
 npm run tauri dev
-npm run simulate            # a fake Rocket League; `-- 4` runs it 4x faster
-(cd src-tauri && cargo test)
-npm run tauri build         # on Windows, makes the installer
+npm run simulate                    # a fake Rocket League; `-- 4` is 4x faster
+npm run dev                         # just the interface, with sample data
+cd src-tauri && cargo test
 ```
 
-On macOS, stand in for the game window and account with
-`RL_DEMO_RECT=0,0,1920,1080` and `RL_DEMO_ACCOUNT='Steam|76561190000000001|'`.
-Set `RL_DEMO_DATA` to a folder to keep test data apart from real data.
+Set `RL_DEMO_DATA` to a folder to keep test data apart from your own. Rocket
+League holds the port while it's open, so to run both, set `PORT` for the
+simulator and `RL_DEMO_PORT` for the app.
 
-On Windows the app looks up your real Steam or Epic account, so give the
-simulator that id in `RL_DEMO_ACCOUNT` (same format). If Rocket League is open
-it holds the port: set `PORT` for the simulator and `RL_DEMO_PORT` for the app.
+| Where | What |
+| --- | --- |
+| `src-tauri/src/tracker.rs` | The counting rules, with no I/O |
+| `src-tauri/src/stats_api.rs` | Listens to the game |
+| `src-tauri/src/config.rs` | Keeps the Stats API switched on |
+| `src-tauri/src/launchers/` | Finds accounts and installs from Steam and Epic |
+| `src-tauri/src/overlay.rs` | Places the counter over the game |
+| `src-tauri/src/state.rs` | What both windows draw |
+| `src/` | The settings window and the overlay |
 
-To build the Windows installer from macOS, install `llvm`, `makensis`,
-`cargo-xwin` and rustup's `x86_64-pc-windows-msvc` target and `llvm-tools`, then:
+### Releasing
 
-```sh
-npm run tauri build -- --runner cargo-xwin --target x86_64-pc-windows-msvc
-```
+GitHub tests and builds every push to `main`. To publish a release, change
+`version` in `src-tauri/Cargo.toml` and push.
 
-`src-tauri/src/tracker.rs` holds the counting rules and their tests.
+## Credits
+
+Began with ideas from [rl-stats-overlay](https://github.com/kevindjf/rl-stats-overlay)
+by kevindjf. The counter uses [Chakra Petch](https://github.com/cadsondemak/Chakra-Petch),
+under the SIL Open Font License 1.1.
+
+Not affiliated with Psyonix or Epic Games.
