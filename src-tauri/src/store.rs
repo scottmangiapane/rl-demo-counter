@@ -10,16 +10,32 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Fixed spots rather than free placement: each one lines up with the game's
-/// HUD at any resolution, so there is nothing to nudge or knock out of place.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Position {
-    /// Under the boost gauge. In menus this lands on the bottom bar.
+    /// Centred under the boost gauge, at the game's default HUD size.
     #[default]
     UnderBoost,
-    BottomCenter,
+    TopLeft,
+    TopCenter,
+    TopRight,
+    MiddleLeft,
+    MiddleRight,
     BottomLeft,
+    BottomCenter,
+    BottomRight,
+}
+
+/// Where the overlay goes: a position, then a nudge from there for custom HUD
+/// sizes and other overlays.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Spot {
+    pub position: Position,
+    /// Percent of the game's width, positive to the right.
+    pub x: f64,
+    /// Percent of the game's height, positive downward.
+    pub y: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -27,11 +43,23 @@ pub enum Position {
 pub struct Settings {
     pub show_in_match: bool,
     pub show_between: bool,
+    pub in_match: Spot,
+    pub between: Spot,
     pub opacity: f64,
     pub scale: f64,
-    pub include_private: bool,
     pub start_at_login: bool,
-    pub position: Position,
+    /// Up to 0.1.7: one position for both. Moved into the spots when loaded.
+    #[serde(skip_serializing)]
+    position: Option<Position>,
+}
+
+impl Settings {
+    fn upgrade(&mut self) {
+        if let Some(position) = self.position.take() {
+            self.in_match.position = position;
+            self.between.position = position;
+        }
+    }
 }
 
 impl Default for Settings {
@@ -39,11 +67,12 @@ impl Default for Settings {
         Self {
             show_in_match: true,
             show_between: true,
+            in_match: Spot::default(),
+            between: Spot::default(),
             opacity: 0.75,
             scale: 1.0,
-            include_private: false,
             start_at_login: true,
-            position: Position::default(),
+            position: None,
         }
     }
 }
@@ -59,7 +88,6 @@ pub struct Saved {
 
 pub struct Store {
     path: PathBuf,
-    last: Option<Saved>,
 }
 
 impl Store {
@@ -73,24 +101,22 @@ impl Store {
             let _ = fs::rename(&path, path.with_extension("json.broken"));
             saved = read(&path.with_extension("json.bak"));
         }
-        (Self { path, last: saved.clone() }, saved.unwrap_or_default())
+        let mut saved = saved.unwrap_or_default();
+        saved.settings.upgrade();
+        (Self { path }, saved)
     }
 
-    pub fn save(&mut self, saved: &Saved) -> io::Result<()> {
-        if self.last.as_ref() == Some(saved) {
-            return Ok(());
-        }
+    pub fn save(&self, saved: &Saved) -> io::Result<()> {
         fs::create_dir_all(self.path.parent().expect("file has a parent"))?;
         let temp = self.path.with_extension("json.tmp");
         let mut f = fs::File::create(&temp)?;
-        f.write_all(&serde_json::to_vec_pretty(saved)?)?;
+        f.write_all(&serde_json::to_vec(saved)?)?;
         f.sync_all()?;
         drop(f);
         if self.path.exists() {
             fs::copy(&self.path, self.path.with_extension("json.bak"))?;
         }
         fs::rename(&temp, &self.path)?;
-        self.last = Some(saved.clone());
         Ok(())
     }
 }
@@ -103,7 +129,7 @@ mod tests {
     fn round_trips_and_falls_back_to_the_backup() {
         let dir = std::env::temp_dir().join(format!("rl-demo-count-store-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        let (mut store, mut saved) = Store::open(&dir);
+        let (store, mut saved) = Store::open(&dir);
         assert!(!saved.setup_done);
         saved.setup_done = true;
         saved.ledger.base = 5;
@@ -125,6 +151,13 @@ mod tests {
             r#"{"setupDone":true,"ledger":{"base":7},"settings":{"spot":{"from_right":true,"x":0.1,"from_bottom":true,"y":0.1},"betweenSpot":null}}"#,
         )
         .unwrap();
-        assert_eq!((s.ledger.base, s.settings.position), (7, Position::UnderBoost));
+        assert_eq!((s.ledger.base, s.settings.in_match.position), (7, Position::UnderBoost));
+    }
+    #[test]
+    fn one_position_becomes_two() {
+        let mut s: Settings = serde_json::from_str(r#"{"position":"bottomLeft","includePrivate":true}"#).unwrap();
+        s.upgrade();
+        assert_eq!((s.in_match.position, s.between.position), (Position::BottomLeft, Position::BottomLeft));
+        assert!(!serde_json::to_string(&s).unwrap().contains(r#""position":null"#));
     }
 }

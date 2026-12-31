@@ -30,14 +30,17 @@ pub fn probe() -> Probe {
         },
     };
 
-    let Some(game) = game_pid() else { return Probe::default() };
+    let games = game_pids();
+    if games.is_empty() {
+        return Probe::default();
+    }
     let mut out = Probe { running: true, ..Default::default() };
     // SAFETY: plain queries on a window handle; a stale handle makes them fail.
     unsafe {
         let window = GetForegroundWindow();
         let mut pid = 0;
         GetWindowThreadProcessId(window, &mut pid);
-        if pid != game {
+        if !games.contains(&pid) {
             return out;
         }
         let mut r: RECT = std::mem::zeroed();
@@ -52,7 +55,7 @@ pub fn probe() -> Probe {
 }
 
 #[cfg(windows)]
-fn game_pid() -> Option<u32> {
+fn game_pids() -> Vec<u32> {
     use windows_sys::Win32::{
         Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
         System::Diagnostics::ToolHelp::{
@@ -63,16 +66,16 @@ fn game_pid() -> Option<u32> {
     unsafe {
         let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snapshot == INVALID_HANDLE_VALUE {
-            return None;
+            return Vec::new();
         }
         let mut p: PROCESSENTRY32W = std::mem::zeroed();
         p.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-        let mut found = None;
+        let mut found = Vec::new();
         let mut more = Process32FirstW(snapshot, &mut p) != 0;
-        while more && found.is_none() {
+        while more {
             let len = p.szExeFile.iter().position(|&c| c == 0).unwrap_or(p.szExeFile.len());
             if String::from_utf16_lossy(&p.szExeFile[..len]).eq_ignore_ascii_case("RocketLeague.exe") {
-                found = Some(p.th32ProcessID);
+                found.push(p.th32ProcessID);
             }
             more = Process32NextW(snapshot, &mut p) != 0;
         }

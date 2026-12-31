@@ -7,10 +7,15 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 body {
   font-family: "Chakra Petch", sans-serif;
   display: grid;
-  place-items: center;
+  align-items: center;
+  justify-content: center;
   user-select: none;
   cursor: default;
 }
+
+/* PAD in lib.rs, as a share of the window: 3% of 13%. */
+body[data-align="left"] { justify-content: start; padding-left: 23.1vh; }
+body[data-align="right"] { justify-content: end; padding-right: 23.1vh; }
 
 #counter {
   --shadow: rgb(0 0 0 / 0.75);

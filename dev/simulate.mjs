@@ -1,6 +1,6 @@
 // Pretends to be Rocket League's Stats API: `npm run simulate [-- speed]`.
 // Plays one of each kind of match, then exits. With a starting count of 1000,
-// the app should end on 1008 (1015 with private matches included).
+// the app should end on 1008.
 import { createServer } from "node:net";
 
 const speed = Number(process.argv[2] ?? 1);
@@ -56,7 +56,7 @@ const server = createServer(async (s) => {
   await wait(1000);
   await match("Ranked 2v2, finished (counts)", "A1", 11, 3);
   await match("Casual 3v3, left early (doesn't)", "B2", 3, 2, "leave");
-  await match("Private match (only if included)", "C3", 6, 7);
+  await match("Private match (doesn't)", "C3", 6, 7);
   await match("Freeplay (doesn't)", "", 9, 4, "leave");
   await match("Ranked 1v1, no contest (doesn't)", "D4", 10, 1, "no contest");
   send("ReplayCreated", { MatchGuid: "A1" });

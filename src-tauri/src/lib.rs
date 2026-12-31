@@ -4,6 +4,7 @@ mod game;
 mod store;
 mod stream;
 mod tracker;
+mod window;
 
 use game::{Probe, Rect};
 use serde::Serialize;
@@ -17,7 +18,7 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use store::{Position, Saved, Settings, Store};
+use store::{Position, Saved, Settings, Spot, Store};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -32,10 +33,17 @@ use tracker::{Entry, PlayerRef, Tracker};
 /// Overlay window size in units of game height. Bigger than the text so the
 /// glow fits; clicks pass straight through it.
 const BOX: (f64, f64) = (0.40, 0.13);
-/// Centre of the text above the bottom edge, and of the boost gauge from the
-/// right edge, in units of game height: how the game lays out its own HUD.
-const FROM_BOTTOM: f64 = 0.041;
-const GAUGE: f64 = 0.1956;
+/// Space in the window beside left or right aligned text, for its glow. The
+/// overlay page has the same number.
+const PAD: f64 = 0.03;
+/// Gap between the text and the side of the screen, and from its centre to the
+/// top or bottom, in units of game height.
+const SIDE: f64 = 0.025;
+const EDGE: f64 = 0.034;
+/// Centre of the boost gauge from the right edge, measured in game.
+const GAUGE: f64 = 0.1574;
+/// Matches sent to the window at a time.
+const PAGE: usize = 50;
 /// How long a changed overlay setting is shown when the game isn't in front.
 const PREVIEW: Duration = Duration::from_secs(3);
 const OFFSCREEN: i32 = -30_000;
@@ -51,10 +59,14 @@ struct Inner {
     save_error: Option<String>,
     connected: bool,
     game: Probe,
+    /// The game was last seen in exclusive fullscreen. Outlives switching away
+    /// from it, which is the only time the warning can be read.
+    fullscreen: bool,
     config: Option<config::Outcome>,
     /// Config was fixed while the game was open; it only reads it at launch.
     restart_game: bool,
-    preview_until: Option<Instant>,
+    /// A spot just changed in settings, shown for a moment to see it.
+    preview: Option<(Spot, Instant)>,
     last_rect: Option<Rect>,
     log_dir: PathBuf,
 }
@@ -70,6 +82,7 @@ struct View<'a> {
     pending: u32,
     in_match: bool,
     visible: bool,
+    align: &'static str,
     setup_done: bool,
     settings: &'a Settings,
     connected: bool,
@@ -81,6 +94,7 @@ struct View<'a> {
     restart_game: bool,
     player_name: Option<&'a str>,
     unidentified: &'a [PlayerRef],
+    /// The newest ones. The window asks for older ones as it scrolls.
     matches: Vec<MatchView<'a>>,
 }
 
@@ -110,10 +124,27 @@ impl Inner {
             ledger: self.tracker.ledger.clone(),
         };
         self.save_error = self.store.save(&saved).err().map(|e| e.to_string());
+        // Tried again with the next message if it failed.
+        self.tracker.changed = self.save_error.is_some();
+    }
+
+    fn previewed(&self) -> Option<Spot> {
+        self.preview.filter(|(_, until)| Instant::now() < *until).map(|(spot, _)| spot)
+    }
+
+    fn spot(&self) -> Spot {
+        self.previewed().unwrap_or(if self.tracker.in_match() { self.settings.in_match } else { self.settings.between })
+    }
+
+    fn matches(&self, before: u64) -> Vec<MatchView<'_>> {
+        let t = &self.tracker;
+        let live = if t.in_match() { t.current_entry().map(|e| e.id) } else { None };
+        let older = t.ledger.entries.iter().rev().skip_while(|e| e.id >= before).take(PAGE);
+        older.map(|e| MatchView { entry: e, counted: e.counted(), live: Some(e.id) == live }).collect()
     }
 
     fn visible(&self) -> bool {
-        if self.preview_until.is_some_and(|t| Instant::now() < t) {
+        if self.previewed().is_some() {
             return true;
         }
         let wanted = if self.tracker.in_match() { self.settings.show_in_match } else { self.settings.show_between };
@@ -121,33 +152,25 @@ impl Inner {
     }
 
     fn view(&self) -> Value {
-        let private = self.settings.include_private;
         let t = &self.tracker;
-        let live = if t.in_match() { t.current_entry().map(|e| e.id) } else { None };
         serde_json::to_value(View {
-            total: t.ledger.total(private) + u64::from(t.pending(private)),
-            pending: t.pending(private),
+            total: t.ledger.total() + u64::from(t.pending()),
+            pending: t.pending(),
             in_match: t.in_match(),
             visible: self.visible(),
+            align: align(self.spot().position),
             setup_done: self.setup_done,
             settings: &self.settings,
             connected: self.connected,
             game_running: self.game.running,
-            exclusive: self.game.exclusive,
+            exclusive: self.fullscreen,
             config_found: self.config.as_ref().map(|c| c.found),
             config_error: self.config.as_ref().and_then(|c| c.error.as_deref()),
             save_error: self.save_error.as_deref(),
             restart_game: self.restart_game,
             player_name: t.ledger.player_name.as_deref(),
             unidentified: &t.unidentified,
-            matches: t
-                .ledger
-                .entries
-                .iter()
-                .rev()
-                .take(30)
-                .map(|e| MatchView { entry: e, counted: e.counted(private), live: Some(e.id) == live })
-                .collect(),
+            matches: self.matches(u64::MAX),
         })
         .expect("view serializes")
     }
@@ -241,13 +264,17 @@ fn on_message(shared: &Shared, event: &str, data: &Value, accounts: &[String]) {
         }
         _ => s.log(event, json!({ "guid": data["MatchGuid"], "winner": data["WinnerTeamNum"] })),
     }
-    s.save();
+    if s.tracker.changed {
+        s.save();
+    }
 }
 
 // ---------- Overlay ---------------------------------------------------------
 
 fn run_overlay(app: AppHandle, shared: Shared) {
     let overlay = app.get_webview_window("overlay").expect("overlay window exists");
+    #[cfg(windows)]
+    let handle = overlay.hwnd().ok();
     let mut last_view = Value::Null;
     let mut placed: Option<Rect> = None;
     let mut hidden_at: Option<Instant> = None;
@@ -260,6 +287,20 @@ fn run_overlay(app: AppHandle, shared: Shared) {
         let (view, target) = {
             let mut s = shared.lock();
             let stopped = s.game.running && !probe.running;
+            if probe != s.game {
+                s.log(
+                    "game window",
+                    json!({
+                        "running": probe.running,
+                        "inFront": probe.rect.is_some(),
+                        "exclusive": probe.exclusive,
+                        "size": probe.rect.map(|r| [r.w, r.h]),
+                    }),
+                );
+            }
+            if probe.rect.is_some() || !probe.running {
+                s.fullscreen = probe.exclusive;
+            }
             s.game = probe;
             s.last_rect = probe.rect.or(s.last_rect);
             s.tracker.expire(now());
@@ -279,7 +320,7 @@ fn run_overlay(app: AppHandle, shared: Shared) {
                 config_checked = Some(Instant::now());
             }
             let rect = s.last_rect.or(monitor);
-            let target = rect.filter(|_| s.visible()).map(|r| overlay_rect(r, s.settings.position, s.settings.scale));
+            let target = rect.filter(|_| s.visible()).map(|r| overlay_rect(r, s.spot(), s.settings.scale));
             (s.view(), target)
         };
 
@@ -304,6 +345,14 @@ fn run_overlay(app: AppHandle, shared: Shared) {
             }
             None => {}
         }
+        #[cfg(windows)]
+        if placed.is_some() && target.is_some() && probe.rect.is_some() {
+            if let Some(handle) = &handle {
+                if window::keep_above(handle.0, window::in_front()) {
+                    shared.lock().log("overlay raised", Value::Null);
+                }
+            }
+        }
         if view != last_view {
             let _ = app.emit("state", &view);
             last_view = view;
@@ -317,18 +366,35 @@ fn monitor_rect(window: &WebviewWindow) -> Option<Rect> {
     Some(Rect { x: m.position().x, y: m.position().y, w: m.size().width as i32, h: m.size().height as i32 })
 }
 
-fn overlay_rect(game: Rect, position: Position, scale: f64) -> Rect {
-    let unit = f64::from(game.h);
-    let (w, h) = (BOX.0 * unit * scale, BOX.1 * unit * scale);
-    let cx = match position {
-        Position::UnderBoost => f64::from(game.w) - GAUGE * unit,
-        Position::BottomCenter => f64::from(game.w) / 2.0,
-        Position::BottomLeft => GAUGE * unit,
+/// Which side of its window the overlay's text sits against.
+fn align(position: Position) -> &'static str {
+    use Position::*;
+    match position {
+        TopLeft | MiddleLeft | BottomLeft => "left",
+        TopRight | MiddleRight | BottomRight => "right",
+        UnderBoost | TopCenter | BottomCenter => "center",
+    }
+}
+
+fn overlay_rect(game: Rect, spot: Spot, scale: f64) -> Rect {
+    use Position::*;
+    let (gw, gh) = (f64::from(game.w), f64::from(game.h));
+    let (w, h) = (BOX.0 * gh * scale, BOX.1 * gh * scale);
+    let (side, pad) = (SIDE * gh, PAD * gh * scale);
+    let x = match (spot.position, align(spot.position)) {
+        (UnderBoost, _) => gw - GAUGE * gh - w / 2.0,
+        (_, "left") => side - pad,
+        (_, "right") => gw - side + pad - w,
+        _ => (gw - w) / 2.0,
     };
-    let cy = unit - FROM_BOTTOM * unit;
+    let cy = match spot.position {
+        TopLeft | TopCenter | TopRight => EDGE * gh,
+        MiddleLeft | MiddleRight => gh / 2.0,
+        UnderBoost | BottomLeft | BottomCenter | BottomRight => gh - EDGE * gh,
+    };
     Rect {
-        x: game.x + (cx - w / 2.0).round() as i32,
-        y: game.y + (cy - h / 2.0).round() as i32,
+        x: game.x + (x + gw * spot.x / 100.0).round() as i32,
+        y: game.y + (cy - h / 2.0 + gh * spot.y / 100.0).round() as i32,
         w: w.round() as i32,
         h: h.round() as i32,
     }
@@ -339,6 +405,12 @@ fn overlay_rect(game: Rect, position: Position, scale: f64) -> Rect {
 #[tauri::command]
 fn get_state(shared: State<Shared>) -> Value {
     shared.lock().view()
+}
+
+/// The page of matches older than the one given.
+#[tauri::command]
+fn older_matches(shared: State<Shared>, before: u64) -> Value {
+    json!(shared.lock().matches(before))
 }
 
 #[tauri::command]
@@ -356,14 +428,27 @@ fn set_total(app: AppHandle, shared: State<Shared>, total: u64) {
 }
 
 #[tauri::command]
-fn set_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
+fn set_settings(app: AppHandle, shared: State<Shared>, mut settings: Settings) {
+    for spot in [&mut settings.in_match, &mut settings.between] {
+        spot.x = spot.x.clamp(-100.0, 100.0);
+        spot.y = spot.y.clamp(-100.0, 100.0);
+    }
     let mut s = shared.lock();
     let old = std::mem::replace(&mut s.settings, settings);
     s.settings.opacity = s.settings.opacity.clamp(0.2, 1.0);
     s.settings.scale = s.settings.scale.clamp(0.6, 2.5);
-    let look = |s: &Settings| (s.position, s.opacity, s.scale);
-    if look(&s.settings) != look(&old) {
-        s.preview_until = Some(Instant::now() + PREVIEW);
+    let new = &s.settings;
+    let changed = if new.in_match != old.in_match {
+        Some(new.in_match)
+    } else if new.between != old.between {
+        Some(new.between)
+    } else if (new.opacity, new.scale) != (old.opacity, old.scale) {
+        Some(s.spot())
+    } else {
+        None
+    };
+    if let Some(spot) = changed {
+        s.preview = Some((spot, Instant::now() + PREVIEW));
     }
     let start = s.settings.start_at_login;
     s.save();
@@ -422,6 +507,8 @@ fn build_windows(app: &tauri::App, show: bool) -> tauri::Result<()> {
             }
         })
         .build()?;
+    #[cfg(windows)]
+    window::set_large_icon(settings.hwnd()?.0);
     let window = settings.clone();
     settings.on_window_event(move |e| {
         if let WindowEvent::CloseRequested { api, .. } = e {
@@ -483,6 +570,7 @@ pub fn run() {
         )
         .invoke_handler(tauri::generate_handler![
             get_state,
+            older_matches,
             set_total,
             set_settings,
             set_player,
@@ -504,9 +592,10 @@ pub fn run() {
                 save_error: None,
                 connected: false,
                 game: Probe::default(),
+                fullscreen: false,
                 config: None,
                 restart_game: false,
-                preview_until: None,
+                preview: None,
                 last_rect: None,
                 log_dir: dir,
             })));
@@ -527,27 +616,51 @@ pub fn run() {
 mod tests {
     use super::*;
 
-    fn centre(game: Rect, position: Position, scale: f64) -> (i32, i32) {
-        let r = overlay_rect(game, position, scale);
+    const HD: Rect = Rect { x: 0, y: 0, w: 1920, h: 1080 };
+
+    fn at(position: Position) -> Spot {
+        Spot { position, ..Default::default() }
+    }
+
+    fn centre(game: Rect, spot: Spot, scale: f64) -> (i32, i32) {
+        let r = overlay_rect(game, spot, scale);
         (r.x + r.w / 2, r.y + r.h / 2)
     }
 
     #[test]
     fn same_place_at_every_resolution() {
-        let hd = Rect { x: 0, y: 0, w: 1920, h: 1080 };
-        let uhd = Rect { x: 0, y: 0, w: 3840, h: 2160 };
-        for p in [Position::UnderBoost, Position::BottomCenter, Position::BottomLeft] {
-            let (a, b) = (centre(hd, p, 1.0), centre(uhd, p, 1.0));
-            assert!((a.0 * 2 - b.0).abs() <= 2 && (a.1 * 2 - b.1).abs() <= 2);
-            // Resizing grows it in place.
-            let c = centre(hd, p, 2.5);
-            assert!((a.0 - c.0).abs() <= 1 && (a.1 - c.1).abs() <= 1);
+        let uhd = Rect { w: 3840, h: 2160, ..HD };
+        use Position::*;
+        for p in [UnderBoost, TopLeft, TopCenter, TopRight, MiddleLeft, MiddleRight, BottomLeft, BottomCenter, BottomRight] {
+            let (a, b) = (centre(HD, at(p), 1.0), centre(uhd, at(p), 1.0));
+            assert!((a.0 * 2 - b.0).abs() <= 2 && (a.1 * 2 - b.1).abs() <= 2, "{p:?}");
         }
     }
 
     #[test]
-    fn follows_the_right_edge_on_ultrawide_and_second_monitors() {
-        let (x, _) = centre(Rect { x: -3440, y: 40, w: 3440, h: 1440 }, Position::UnderBoost, 1.0);
-        assert_eq!(x, -((GAUGE * 1440.0).round() as i32));
+    fn left_and_right_mirror_each_other() {
+        use Position::*;
+        for (l, r) in [(TopLeft, TopRight), (MiddleLeft, MiddleRight), (BottomLeft, BottomRight)] {
+            for scale in [0.6, 1.0, 2.5] {
+                let (a, b) = (overlay_rect(HD, at(l), scale), overlay_rect(HD, at(r), scale));
+                assert!((a.x - (HD.w - b.x - b.w)).abs() <= 1 && a.y == b.y);
+            }
+        }
+    }
+
+    #[test]
+    fn boost_position_is_centred_on_the_gauge() {
+        // The gauge's centre in a 4K screenshot is 340 pixels from the right.
+        let (x, _) = centre(Rect { w: 3840, h: 2160, ..HD }, at(Position::UnderBoost), 1.0);
+        assert!((x - 3500).abs() <= 1, "{x}");
+        let (x, _) = centre(Rect { x: -3440, y: 40, w: 3440, h: 1440 }, at(Position::UnderBoost), 1.0);
+        assert!((x + 227).abs() <= 1, "{x}");
+    }
+
+    #[test]
+    fn offsets_are_percentages_of_the_screen() {
+        let plain = centre(HD, at(Position::TopLeft), 1.0);
+        let moved = centre(HD, Spot { x: 10.0, y: -5.0, ..at(Position::TopLeft) }, 1.0);
+        assert_eq!((moved.0 - plain.0, moved.1 - plain.1), (192, -54));
     }
 }

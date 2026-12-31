@@ -15,7 +15,9 @@ own copy in step with your career stats. It does not touch the game process.
 The app lives in the tray and starts when you sign in.
 
 The counter sits under the boost gauge, sized to the game window so it lines
-up the same at any resolution. Settings has two other spots to choose from.
+up the same at any resolution. Settings has eight other positions, set
+separately for during and between matches, each with an X and Y offset for
+custom HUD sizes or other overlays.
 
 Your player is found from the Steam or Epic account signed in on this PC. If
 that fails, the app asks which player you are once you've joined a match.
@@ -30,18 +32,18 @@ from one of each. A second account on the same platform isn't counted.
 | Online match you finish, including new limited-time modes | Yes |
 | Match you leave and don't rejoin | No |
 | No contest | No |
-| Private match | Off by default, see below |
+| Private match | No, but you can switch one on |
 | Offline, freeplay, training, workshop | No |
 | Replay from match history | No |
 
 Demos show right away, then drop off again if you leave the match early.
-Any recent match can be counted or uncounted by hand in settings.
+Any match can be switched on or off by hand. Editing the total changes the
+number and nothing else: matches keep their switches, and flipping one adds or
+removes that match's demos.
 
-**Private matches:** Rocket League keeps a separate private-match bucket in its
-career stats, so they may be part of the number on your career page. To find
-out, note that number, finish a private match with a demo, and look again. If
-it went up, turn on "Include private matches". It applies retroactively to
-matches since you last entered your count.
+**Private matches:** Psyonix describes career stats as coming from online play
+and doesn't mention private matches either way, so they are listed but not
+counted.
 
 **Exterminations** aren't tracked. The API sends them only as one-off events,
 with no running count, so a missed event could never be recovered.

@@ -1,8 +1,9 @@
 //! The counting rules. Pure state machine: Stats API messages in, demo total
 //! out. No I/O, so every rule here is unit tested.
 //!
-//! The model is a ledger. `base` is the number the player typed in; every
-//! match after that is one entry holding that match's final demo count. The
+//! The model is a ledger: a base number plus one entry per match, holding that
+//! match's final demo count. Typing in a total moves the base and nothing else,
+//! so what a match says about itself never changes behind the player's back. The
 //! API reports demos as a running per-match count, so an entry is always
 //! *set*, never incremented, which makes reconnects and restarts harmless.
 //!
@@ -11,9 +12,6 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-
-/// Ledger length before the oldest entries are folded into `base`.
-const MAX_LEDGER: usize = 300;
 
 /// Playlists that never reach career stats: offline season, offline
 /// splitscreen, training, workshop, training editor, custom training.
@@ -52,28 +50,23 @@ pub struct Entry {
     /// The player's manual decision, which beats the rules.
     #[serde(default)]
     pub counted_override: Option<bool>,
-    /// Predates the last time the total was typed in, so it is already part
-    /// of `base`. Kept only so the same match can't be counted again.
-    #[serde(default)]
-    pub settled: bool,
+    /// Up to 0.1.7: already part of `base`. Undone when loaded.
+    #[serde(default, skip_serializing)]
+    settled: bool,
 }
 
 impl Entry {
-    pub fn counted(&self, include_private: bool) -> bool {
-        self.counted_override.unwrap_or(
-            self.status == Status::Finished
-                && (self.kind == Kind::Online || (self.kind == Kind::Private && include_private)),
-        )
+    pub fn counted(&self) -> bool {
+        self.counted_override.unwrap_or(self.status == Status::Finished && self.kind == Kind::Online)
     }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Ledger {
-    pub base: u64,
-    /// Private-match demos folded out of `entries`, kept apart so the
-    /// "include private matches" switch stays retroactive.
-    pub folded_private: u64,
+    /// What the total would be with no match counted. Can go negative, if the
+    /// player corrects the total to less than the matches add up to.
+    pub base: i64,
     pub entries: Vec<Entry>,
     pub next_id: u64,
     /// The account being counted, e.g. `Steam|7656…|0`.
@@ -85,27 +78,19 @@ pub struct Ledger {
 }
 
 impl Ledger {
-    pub fn total(&self, include_private: bool) -> u64 {
-        let private = if include_private { self.folded_private } else { 0 };
-        let matches: u64 = self
-            .entries
-            .iter()
-            .filter(|e| !e.settled && e.counted(include_private))
-            .map(|e| u64::from(e.demos))
-            .sum();
-        self.base + private + matches
+    fn from_matches(&self) -> i64 {
+        self.entries.iter().filter(|e| e.counted()).map(|e| i64::from(e.demos)).sum()
     }
 
-    fn fold_old_entries(&mut self) {
-        while self.entries.len() > MAX_LEDGER {
-            let e = self.entries.remove(0);
-            if e.settled {
-                continue;
-            }
-            if e.counted(false) {
-                self.base += u64::from(e.demos);
-            } else if e.counted(true) {
-                self.folded_private += u64::from(e.demos);
+    pub fn total(&self) -> u64 {
+        (self.base + self.from_matches()).max(0) as u64
+    }
+
+    fn unsettle(&mut self) {
+        for e in self.entries.iter_mut().filter(|e| e.settled) {
+            e.settled = false;
+            if e.counted() {
+                self.base -= i64::from(e.demos);
             }
         }
     }
@@ -141,6 +126,8 @@ pub struct Tracker {
     /// after it ends: nobody reads settings in the middle of a match.
     pub unidentified: Vec<PlayerRef>,
     last_tick: u64,
+    /// The ledger has changes that aren't saved yet.
+    pub changed: bool,
 }
 
 fn text<'a>(v: &'a Value, key: &str) -> &'a str {
@@ -165,7 +152,8 @@ pub fn classify(guid: &str, playlist: Option<i64>) -> Kind {
 }
 
 impl Tracker {
-    pub fn new(ledger: Ledger) -> Self {
+    pub fn new(mut ledger: Ledger) -> Self {
+        ledger.unsettle();
         Self {
             ledger,
             phase: Phase::None,
@@ -174,6 +162,7 @@ impl Tracker {
             announced: false,
             unidentified: Vec::new(),
             last_tick: 0,
+            changed: false,
         }
     }
 
@@ -182,11 +171,11 @@ impl Tracker {
     }
 
     fn entry(&self, id: u64) -> Option<&Entry> {
-        self.ledger.entries.iter().find(|e| e.id == id)
+        self.ledger.entries.iter().rev().find(|e| e.id == id)
     }
 
     fn entry_mut(&mut self, id: u64) -> Option<&mut Entry> {
-        self.ledger.entries.iter_mut().find(|e| e.id == id)
+        self.ledger.entries.iter_mut().rev().find(|e| e.id == id)
     }
 
     pub fn current_entry(&self) -> Option<&Entry> {
@@ -194,40 +183,31 @@ impl Tracker {
     }
 
     /// Demos in the match being played that will count if it is finished.
-    pub fn pending(&self, include_private: bool) -> u32 {
+    pub fn pending(&self) -> u32 {
         if self.phase != Phase::Playing {
             return 0;
         }
         self.current_entry()
-            .filter(|e| e.status == Status::Unfinished && e.counted_override.is_none())
-            .filter(|e| e.kind == Kind::Online || (e.kind == Kind::Private && include_private))
+            .filter(|e| e.status == Status::Unfinished && e.counted_override.is_none() && e.kind == Kind::Online)
             .map_or(0, |e| e.demos)
     }
 
-    /// The player typed in their career total. It already includes every
-    /// finished match, so those are settled; a match in progress is not.
+    /// The player typed in their career total. Every match keeps its own
+    /// setting; only the base moves to make the sum come out right.
     pub fn set_total(&mut self, total: u64) {
-        self.ledger.base = total;
-        self.ledger.folded_private = 0;
-        let live = if self.phase == Phase::Playing { self.current } else { None };
-        for e in &mut self.ledger.entries {
-            // An abandoned match isn't in the career total, and may be rejoined.
-            let open = e.status == Status::Unfinished && e.counted_override.is_none();
-            if Some(e.id) != live && !open {
-                e.settled = true;
-            }
-        }
+        self.ledger.base = total as i64 - self.ledger.from_matches();
+        self.changed = true;
     }
 
     pub fn set_counted(&mut self, id: u64, counted: bool) {
         if let Some(e) = self.entry_mut(id) {
-            if !e.settled {
-                e.counted_override = Some(counted);
-            }
+            e.counted_override = Some(counted);
+            self.changed = true;
         }
     }
 
     pub fn set_player(&mut self, player: Option<PlayerRef>) {
+        self.changed = true;
         self.unidentified.clear();
         self.ledger.linked_ids.clear();
         match player {
@@ -301,9 +281,9 @@ impl Tracker {
         if let Some(e) = self.current.and_then(|id| self.entry_mut(id)) {
             if guid.is_empty() || e.guid == guid {
                 e.status = status;
+                self.changed = true;
             }
         }
-        self.ledger.fold_old_entries();
     }
 
     fn tick(&mut self, data: &Value, now: u64, accounts: &[String]) {
@@ -359,6 +339,7 @@ impl Tracker {
             if e.status == Status::Unfinished {
                 e.status = Status::Finished;
                 e.demos = e.demos.max(demos.unwrap_or(0));
+                self.changed = true;
             }
         }
         self.phase = Phase::Ended;
@@ -377,6 +358,7 @@ impl Tracker {
                 _ => {
                     let id = self.ledger.next_id;
                     self.ledger.next_id += 1;
+                    self.changed = true;
                     self.ledger.entries.push(Entry {
                         id,
                         guid: guid.to_owned(),
@@ -394,11 +376,13 @@ impl Tracker {
             self.announced = false;
         }
         if let Some(e) = self.current.and_then(|id| self.entry_mut(id)) {
+            let before = (e.demos, e.kind, e.playlist);
             e.demos = e.demos.max(demos);
             if kind != Kind::Unknown {
                 e.kind = kind;
                 e.playlist = playlist;
             }
+            self.changed |= before != (e.demos, e.kind, e.playlist);
         }
     }
 
@@ -411,6 +395,7 @@ impl Tracker {
             let name = text(me, "Name");
             if !name.is_empty() && self.ledger.player_name.as_deref() != Some(name) {
                 self.ledger.player_name = Some(name.to_owned());
+                self.changed = true;
             }
             return Some(demos(me));
         }
@@ -430,6 +415,7 @@ impl Tracker {
             } else {
                 self.ledger.linked_ids.push(id);
                 self.ledger.player_name = Some(name);
+                self.changed = true;
             }
             return Some(demos(me));
         }
@@ -497,9 +483,9 @@ mod tests {
     fn finished_online_match_counts() {
         let mut t = tracker(1000);
         play(&mut t, "a", 11, 3);
-        assert_eq!((t.ledger.total(false), t.pending(false)), (1000, 3));
+        assert_eq!((t.ledger.total(), t.pending()), (1000, 3));
         end(&mut t, "a");
-        assert_eq!((t.ledger.total(false), t.pending(false)), (1003, 0));
+        assert_eq!((t.ledger.total(), t.pending()), (1003, 0));
     }
 
     #[test]
@@ -509,7 +495,7 @@ mod tests {
             play(&mut t, guid, playlist, demos);
             end(&mut t, guid);
         }
-        assert_eq!(t.ledger.total(false), 17);
+        assert_eq!(t.ledger.total(), 17);
     }
 
     #[test]
@@ -517,7 +503,7 @@ mod tests {
         let mut t = tracker(0);
         play(&mut t, "a", 999, 2);
         end(&mut t, "a");
-        assert_eq!(t.ledger.total(false), 2);
+        assert_eq!(t.ledger.total(), 2);
     }
 
     #[test]
@@ -525,10 +511,10 @@ mod tests {
         let mut t = tracker(1000);
         play(&mut t, "a", 11, 3);
         send(&mut t, "MatchDestroyed", json!({ "MatchGuid": "a" }));
-        assert_eq!((t.ledger.total(false), t.pending(false)), (1000, 0));
+        assert_eq!((t.ledger.total(), t.pending()), (1000, 0));
         play(&mut t, "b", 11, 1);
         end(&mut t, "b");
-        assert_eq!(t.ledger.total(false), 1001);
+        assert_eq!(t.ledger.total(), 1001);
     }
 
     #[test]
@@ -538,18 +524,17 @@ mod tests {
         send(&mut t, "MatchDestroyed", json!({ "MatchGuid": "a" }));
         play(&mut t, "a", 11, 4);
         end(&mut t, "a");
-        assert_eq!(t.ledger.total(false), 1004);
+        assert_eq!(t.ledger.total(), 1004);
         assert_eq!(t.ledger.entries.len(), 1);
     }
 
     #[test]
-    fn private_matches_are_recorded_but_only_count_when_enabled() {
+    fn private_matches_are_listed_but_not_counted() {
         let mut t = tracker(1000);
         play(&mut t, "a", 6, 4);
-        assert_eq!((t.pending(false), t.pending(true)), (0, 4));
+        assert_eq!(t.pending(), 0);
         end(&mut t, "a");
-        assert_eq!(t.ledger.total(false), 1000);
-        assert_eq!(t.ledger.total(true), 1004);
+        assert_eq!((t.ledger.total(), t.ledger.entries.len()), (1000, 1));
     }
 
     #[test]
@@ -559,7 +544,7 @@ mod tests {
             play(&mut t, guid, playlist, 5);
             end(&mut t, guid);
         }
-        assert_eq!(t.ledger.total(true), 1000);
+        assert_eq!(t.ledger.total(), 1000);
         assert!(t.ledger.entries.is_empty());
     }
 
@@ -570,10 +555,10 @@ mod tests {
         play(&mut t, "old", 11, 6);
         send(&mut t, "MatchEnded", json!({ "MatchGuid": "old", "WinnerTeamNum": 0 }));
         send(&mut t, "MatchDestroyed", json!({ "MatchGuid": "old" }));
-        assert_eq!(t.ledger.total(true), 1000);
+        assert_eq!(t.ledger.total(), 1000);
         play(&mut t, "new", 11, 1);
         end(&mut t, "new");
-        assert_eq!(t.ledger.total(false), 1001);
+        assert_eq!(t.ledger.total(), 1001);
     }
 
     #[test]
@@ -582,7 +567,7 @@ mod tests {
         send(&mut t, "MatchCreated", json!({ "MatchGuid": "old" }));
         send(&mut t, "ReplayCreated", json!({ "MatchGuid": "old" }));
         send(&mut t, "UpdateState", won(state("old", 11, 6)));
-        assert_eq!(t.ledger.total(true), 1000);
+        assert_eq!(t.ledger.total(), 1000);
     }
 
     #[test]
@@ -592,7 +577,7 @@ mod tests {
         let mut s = state("a", 11, 8);
         s["Game"]["bReplay"] = json!(true);
         send(&mut t, "UpdateState", s);
-        assert_eq!(t.pending(false), 1);
+        assert_eq!(t.pending(), 1);
     }
 
     #[test]
@@ -600,7 +585,7 @@ mod tests {
         let mut t = tracker(1000);
         play(&mut t, "a", 11, 3);
         send(&mut t, "MatchEnded", json!({ "MatchGuid": "a", "WinnerTeamNum": -1 }));
-        assert_eq!(t.ledger.total(false), 1000);
+        assert_eq!(t.ledger.total(), 1000);
     }
 
     #[test]
@@ -611,7 +596,7 @@ mod tests {
         send(&mut t, "UpdateState", won(state("a", 11, 3)));
         send(&mut t, "PodiumStart", json!({ "MatchGuid": "a" }));
         send(&mut t, "UpdateState", won(state("a", 11, 9)));
-        assert_eq!(t.ledger.total(false), 3);
+        assert_eq!(t.ledger.total(), 3);
     }
 
     #[test]
@@ -620,7 +605,7 @@ mod tests {
         play(&mut t, "a", 11, 2);
         send(&mut t, "UpdateState", won(state("a", 11, 2)));
         end(&mut t, "a");
-        assert_eq!(t.ledger.total(false), 2);
+        assert_eq!(t.ledger.total(), 2);
     }
 
     #[test]
@@ -629,9 +614,9 @@ mod tests {
         play(&mut t, "a", 11, 3);
         let mut t = Tracker::new(t.ledger);
         send(&mut t, "UpdateState", state("a", 11, 4));
-        assert_eq!(t.pending(false), 4);
+        assert_eq!(t.pending(), 4);
         end(&mut t, "a");
-        assert_eq!(t.ledger.total(false), 1004);
+        assert_eq!(t.ledger.total(), 1004);
     }
 
     #[test]
@@ -641,7 +626,7 @@ mod tests {
         let mut t = Tracker::new(t.ledger);
         send(&mut t, "UpdateState", won(state("a", 11, 4)));
         send(&mut t, "UpdateState", won(state("a", 11, 4)));
-        assert_eq!(t.ledger.total(false), 1004);
+        assert_eq!(t.ledger.total(), 1004);
     }
 
     #[test]
@@ -653,7 +638,7 @@ mod tests {
         send(&mut t, "UpdateState", won(state("a", 11, 3)));
         send(&mut t, "UpdateState", state("a", 11, 3));
         end(&mut t, "a");
-        assert_eq!(t.ledger.total(false), 1003);
+        assert_eq!(t.ledger.total(), 1003);
     }
 
     #[test]
@@ -664,19 +649,55 @@ mod tests {
         send(&mut t, "PodiumStart", json!({ "MatchGuid": "a" }));
         play(&mut t, "a", 6, 2);
         end(&mut t, "a");
-        assert_eq!(t.ledger.total(true), 5);
+        assert_eq!(t.ledger.entries.iter().map(|e| e.demos).collect::<Vec<_>>(), [3, 2]);
     }
 
     #[test]
-    fn typing_a_total_settles_old_matches_but_not_the_live_one() {
+    fn typing_a_total_leaves_every_match_as_it_was() {
         let mut t = tracker(1000);
         play(&mut t, "a", 11, 3);
         end(&mut t, "a");
         play(&mut t, "b", 11, 2);
         t.set_total(2000);
-        assert_eq!((t.ledger.total(false), t.pending(false)), (2000, 2));
+        assert_eq!((t.ledger.total(), t.pending()), (2000, 2));
+        assert!(t.ledger.entries[0].counted());
         end(&mut t, "b");
-        assert_eq!(t.ledger.total(false), 2002);
+        assert_eq!(t.ledger.total(), 2002);
+        // Switching a match off takes off what it added, before or after.
+        t.set_counted(t.ledger.entries[0].id, false);
+        assert_eq!(t.ledger.total(), 1999);
+        t.set_counted(t.ledger.entries[0].id, true);
+        assert_eq!(t.ledger.total(), 2002);
+    }
+
+    #[test]
+    fn a_total_below_what_the_matches_add_up_to_works() {
+        let mut t = tracker(0);
+        play(&mut t, "a", 11, 5);
+        end(&mut t, "a");
+        t.set_total(2);
+        assert_eq!(t.ledger.total(), 2);
+        t.set_counted(0, false);
+        assert_eq!(t.ledger.total(), 0);
+    }
+
+    #[test]
+    fn totals_survive_the_move_from_settled_matches() {
+        let entry = |id: u64, demos: u32, settled: bool, status: &str| {
+            json!({ "id": id, "guid": id.to_string(), "startedAt": 0, "kind": "online", "playlist": 10,
+                    "demos": demos, "status": status, "countedOverride": null, "settled": settled })
+        };
+        let ledger: Ledger = serde_json::from_value(json!({
+            "base": 1000, "foldedPrivate": 9,
+            "entries": [entry(0, 5, true, "finished"), entry(1, 7, true, "unfinished"), entry(2, 8, false, "finished")],
+        }))
+        .unwrap();
+        let mut t = Tracker::new(ledger);
+        assert_eq!(t.ledger.total(), 1008);
+        let again: Ledger = serde_json::from_value(serde_json::to_value(&t.ledger).unwrap()).unwrap();
+        assert_eq!(Tracker::new(again).ledger.total(), 1008);
+        t.set_counted(0, false);
+        assert_eq!(t.ledger.total(), 1003);
     }
 
     #[test]
@@ -686,9 +707,9 @@ mod tests {
         send(&mut t, "MatchDestroyed", json!({}));
         let left = t.ledger.entries[0].id;
         t.set_counted(left, true);
-        assert_eq!(t.ledger.total(false), 103);
+        assert_eq!(t.ledger.total(), 103);
         t.set_counted(left, false);
-        assert_eq!(t.ledger.total(false), 100);
+        assert_eq!(t.ledger.total(), 100);
     }
 
     #[test]
@@ -697,12 +718,12 @@ mod tests {
         let accounts = ["Steam|1|".to_owned()];
         t.handle("UpdateState", &state("a", 11, 1), 1, &accounts);
         assert_eq!(t.ledger.player_id.as_deref(), Some(ME));
-        assert_eq!(t.pending(false), 1);
+        assert_eq!(t.pending(), 1);
 
         let mut other = state("b", 11, 5);
         other["Players"][1]["PrimaryId"] = json!("Steam|77|0");
         t.handle("UpdateState", &other, 2, &["Steam|77|".to_owned()]);
-        assert_eq!(t.pending(false), 0);
+        assert_eq!(t.pending(), 0);
     }
 
     #[test]
@@ -719,11 +740,11 @@ mod tests {
         one(&mut t, "b", "Epic|5|0", 3);
         one(&mut t, "c", ME, 1);
         one(&mut t, "d", "Epic|5|0", 1);
-        assert_eq!(t.ledger.total(false), 107);
+        assert_eq!(t.ledger.total(), 107);
         assert_eq!((t.ledger.player_id.as_deref(), &t.ledger.linked_ids[..]), (Some(ME), &["Epic|5|0".to_owned()][..]));
         // Nobody of ours in the match: nothing to count.
         one(&mut t, "e", "Epic|6|0", 9);
-        assert_eq!(t.ledger.total(false), 107);
+        assert_eq!(t.ledger.total(), 107);
     }
 
     #[test]
@@ -736,7 +757,7 @@ mod tests {
         let me = t.unidentified[1].clone();
         t.set_player(Some(me));
         send(&mut t, "UpdateState", state("a", 11, 2));
-        assert_eq!(t.pending(false), 2);
+        assert_eq!(t.pending(), 2);
     }
 
     #[test]
@@ -746,7 +767,7 @@ mod tests {
         s["Game"].as_object_mut().unwrap().remove("PlaylistId");
         send(&mut t, "UpdateState", s);
         end(&mut t, "a");
-        assert_eq!(t.ledger.total(true), 100);
+        assert_eq!(t.ledger.total(), 100);
         assert_eq!(t.ledger.entries[0].kind, Kind::Unknown);
     }
 
@@ -761,14 +782,32 @@ mod tests {
     }
 
     #[test]
-    fn folding_old_matches_preserves_both_totals() {
+    fn saves_only_when_something_changed() {
         let mut t = tracker(0);
-        for i in 0..400 {
+        play(&mut t, "a", 11, 1);
+        t.changed = false;
+        send(&mut t, "UpdateState", state("a", 11, 1));
+        assert!(!t.changed);
+        send(&mut t, "UpdateState", state("a", 11, 2));
+        assert!(t.changed);
+    }
+
+    #[test]
+    fn thousands_of_matches_stay_quick() {
+        let mut t = tracker(0);
+        for i in 0..20_000 {
             let guid = format!("g{i}");
-            play(&mut t, &guid, if i % 4 == 0 { 6 } else { 11 }, 1);
+            send(&mut t, "MatchCreated", json!({ "MatchGuid": guid }));
+            send(&mut t, "UpdateState", state(&guid, 11, 1));
             end(&mut t, &guid);
         }
-        assert_eq!(t.ledger.entries.len(), MAX_LEDGER);
-        assert_eq!((t.ledger.total(false), t.ledger.total(true)), (300, 400));
+        play(&mut t, "live", 11, 1);
+        let start = std::time::Instant::now();
+        for _ in 0..100 {
+            send(&mut t, "UpdateState", state("live", 11, 1));
+            assert_eq!(t.ledger.total(), 20_000);
+        }
+        // Ten seconds of play. Generous, for slow machines and debug builds.
+        assert!(start.elapsed().as_millis() < 1000, "{:?}", start.elapsed());
     }
 }

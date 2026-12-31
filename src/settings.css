@@ -139,9 +139,32 @@ input[role="switch"]:checked::after { background: var(--on-accent); transform: t
 input[type="range"] { flex: 0 1 150px; min-width: 0; accent-color: var(--accent); }
 output { width: 40px; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
 
-#matches .demos { flex: none; width: 36px; font-size: 20px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
-#matches .skipped .demos { color: var(--dim); font-weight: 400; }
-#matches .empty { justify-content: center; padding: 40px 24px; color: var(--dim); text-align: center; }
+.offset { display: flex; align-items: center; gap: 6px; color: var(--dim); }
+input[type="number"] {
+  width: 68px;
+  min-height: 32px;
+  padding: 0 4px 0 8px;
+  font: inherit;
+  color: var(--text);
+  background: var(--control);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+/* Matches: one grid for the heading and every row, so the columns line up. */
+#columns, .match { display: grid; grid-template-columns: 1fr 56px 60px; align-items: center; column-gap: 8px; padding: 8px 14px; }
+#columns { position: sticky; top: -16px; z-index: 1; margin-top: -16px; padding-block: 12px 6px; background: var(--bg); font-size: 12px; line-height: 16px; color: var(--dim); }
+#columns span + span, .match .demos { text-align: center; }
+.match input, .match .live { justify-self: center; }
+.match { min-height: 52px; background: var(--card); border: 1px solid var(--line); border-top-width: 0; content-visibility: auto; contain-intrinsic-size: auto 53px; }
+.day { margin: 16px 0 6px; font-size: 13px; line-height: 18px; font-weight: 600; }
+.day:first-child { margin-top: 4px; }
+.day + .match { border-top-width: 1px; border-radius: 8px 8px 0 0; }
+.match:has(+ .day), .match:last-child { border-radius: 0 0 8px 8px; }
+.day + .match:has(+ .day), .day + .match:last-child { border-radius: 8px; }
+.match .demos { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.match.skipped .demos { color: var(--dim); font-weight: 400; }
+#matches .empty { padding: 40px 24px; color: var(--dim); text-align: center; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 @media (forced-colors: active) { input[role="switch"] { appearance: auto; } input[role="switch"]::after { display: none; } }

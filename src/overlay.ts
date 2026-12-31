@@ -7,6 +7,8 @@ let shown: number | null = null;
 void watch((s) => {
   $("number").textContent = format(s.total);
   counter.style.setProperty("--opacity", String(s.settings.opacity));
+  // Keep its side while fading out.
+  if (s.visible) document.body.dataset.align = s.align;
   counter.classList.toggle("hidden", !s.visible);
   // Flash for demos, not for corrections typed into settings.
   if (shown !== null && s.total > shown && s.inMatch) {

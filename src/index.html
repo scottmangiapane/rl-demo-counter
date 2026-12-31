@@ -11,6 +11,7 @@
         <label id="total-label" for="total">Career demos</label>
         <div class="total-row">
           <input id="total" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="0" aria-describedby="total-hint" />
+          <button id="edit-total" type="button">Edit</button>
           <button id="cancel-total" type="button">Cancel</button>
           <button id="save-total" class="primary" type="submit">Save</button>
         </div>
@@ -29,30 +30,66 @@
 
       <main>
         <section id="matches-panel" role="tabpanel" aria-labelledby="tab-matches">
-          <ul id="matches" class="card"></ul>
+          <div id="columns"><span>Match</span><span>Demos</span><span>Counted</span></div>
+          <div id="matches"></div>
+          <div id="more"></div>
         </section>
 
         <section id="settings-panel" role="tabpanel" aria-labelledby="tab-settings">
-          <h2>Overlay</h2>
+          <h2>During matches</h2>
           <div class="card">
-            <label class="row"><span>Show during matches</span><input type="checkbox" role="switch" data-setting="showInMatch" /></label>
-            <label class="row"><span>Show between matches</span><input type="checkbox" role="switch" data-setting="showBetween" /></label>
-            <label class="row"><span>Position</span>
-              <select data-setting="position">
+            <label class="row"><span>Show overlay<small>Any time you're on the field</small></span><input type="checkbox" role="switch" data-setting="showInMatch" /></label>
+            <label class="row" data-needs="showInMatch"><span>Position</span>
+              <select data-setting="inMatch.position">
                 <option value="underBoost">Under boost gauge</option>
-                <option value="bottomCenter">Bottom center</option>
+                <option value="topLeft">Top left</option>
+                <option value="topCenter">Top center</option>
+                <option value="topRight">Top right</option>
+                <option value="middleLeft">Middle left</option>
+                <option value="middleRight">Middle right</option>
                 <option value="bottomLeft">Bottom left</option>
+                <option value="bottomCenter">Bottom center</option>
+                <option value="bottomRight">Bottom right</option>
               </select>
             </label>
+            <div class="row" data-needs="showInMatch"><span>Offset<small>Percent of the screen</small></span>
+              <label class="offset">X <input type="number" min="-100" max="100" step="0.5" data-setting="inMatch.x" /></label>
+              <label class="offset">Y <input type="number" min="-100" max="100" step="0.5" data-setting="inMatch.y" /></label>
+            </div>
+          </div>
+
+          <h2>Between matches</h2>
+          <div class="card">
+            <label class="row"><span>Show overlay<small>Menus and queues</small></span><input type="checkbox" role="switch" data-setting="showBetween" /></label>
+            <label class="row" data-needs="showBetween"><span>Position</span>
+              <select data-setting="between.position">
+                <option value="underBoost">Under boost gauge</option>
+                <option value="topLeft">Top left</option>
+                <option value="topCenter">Top center</option>
+                <option value="topRight">Top right</option>
+                <option value="middleLeft">Middle left</option>
+                <option value="middleRight">Middle right</option>
+                <option value="bottomLeft">Bottom left</option>
+                <option value="bottomCenter">Bottom center</option>
+                <option value="bottomRight">Bottom right</option>
+              </select>
+            </label>
+            <div class="row" data-needs="showBetween"><span>Offset<small>Percent of the screen</small></span>
+              <label class="offset">X <input type="number" min="-100" max="100" step="0.5" data-setting="between.x" /></label>
+              <label class="offset">Y <input type="number" min="-100" max="100" step="0.5" data-setting="between.y" /></label>
+            </div>
+          </div>
+
+          <h2>Overlay look</h2>
+          <div class="card">
             <label class="row"><span>Size</span><input type="range" min="0.6" max="2.5" step="0.1" data-setting="scale" /><output></output></label>
             <label class="row"><span>Opacity</span><input type="range" min="0.2" max="1" step="0.05" data-setting="opacity" /><output></output></label>
           </div>
 
-          <h2>Counting</h2>
+          <h2>App</h2>
           <div class="card">
-            <div class="row"><span>Player<small id="player"></small></span><button id="forget">Change</button></div>
-            <label class="row"><span>Include private matches<small>Also applies to ones already recorded</small></span><input type="checkbox" role="switch" data-setting="includePrivate" /></label>
             <label class="row"><span>Start when I sign in<small>Matches played while this is closed are missed</small></span><input type="checkbox" role="switch" data-setting="startAtLogin" /></label>
+            <div class="row"><span>Counting demos for<small id="player"></small></span><button id="forget">Not you?</button></div>
           </div>
         </section>
       </main>

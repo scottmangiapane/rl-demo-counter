@@ -1,14 +1,20 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
+export interface Spot {
+  position: string;
+  x: number;
+  y: number;
+}
+
 export interface Settings {
   showInMatch: boolean;
   showBetween: boolean;
   opacity: number;
   scale: number;
-  includePrivate: boolean;
   startAtLogin: boolean;
-  position: "underBoost" | "bottomCenter" | "bottomLeft";
+  inMatch: Spot;
+  between: Spot;
 }
 
 export interface Match {
@@ -18,8 +24,8 @@ export interface Match {
   playlist: number | null;
   demos: number;
   status: "unfinished" | "finished" | "noContest";
-  settled: boolean;
   counted: boolean;
+  countedOverride: boolean | null;
   live: boolean;
 }
 
@@ -28,6 +34,7 @@ export interface AppState {
   pending: number;
   inMatch: boolean;
   visible: boolean;
+  align: "left" | "center" | "right";
   setupDone: boolean;
   settings: Settings;
   connected: boolean;
@@ -45,17 +52,23 @@ export interface AppState {
 /** Outside Tauri (plain `npm run dev` in a browser) there is no backend. */
 export const native = "__TAURI_INTERNALS__" in window;
 
+function sampleMatch(id: number): Match {
+  const n = 5000 - id;
+  const live = n === 0;
+  const kind = n % 9 === 4 ? "private" : "online";
+  const status = live || n % 7 === 3 ? "unfinished" : "finished";
+  return {
+    id, kind, status, live, playlist: [11, 13, 2, 10, 34][id % 5]!, demos: (id * 7) % 9,
+    startedAt: Math.floor(Date.now() / 1000) - n * 5400, counted: kind === "online" && status === "finished", countedOverride: null,
+  };
+}
+
 const sample: AppState = {
-  total: 12345, pending: 2, inMatch: true, visible: true, setupDone: true,
-  settings: { showInMatch: true, showBetween: true, opacity: 0.75, scale: 1, includePrivate: false, startAtLogin: true, position: "underBoost" },
+  total: 12345, pending: 2, inMatch: true, visible: true, align: "center", setupDone: true,
+  settings: { showInMatch: true, showBetween: true, opacity: 0.75, scale: 1, startAtLogin: true, inMatch: { position: "underBoost", x: 0, y: 0 }, between: { position: "topRight", x: 0, y: 1.5 } },
   connected: true, gameRunning: true, exclusive: false, configFound: true, configError: null, saveError: null, restartGame: false,
   playerName: "Player", unidentified: [],
-  matches: [
-    { id: 4, startedAt: 1798600000, kind: "online", playlist: 11, demos: 2, status: "unfinished", settled: false, counted: false, live: true },
-    { id: 3, startedAt: 1798599000, kind: "online", playlist: 13, demos: 5, status: "finished", settled: false, counted: true, live: false },
-    { id: 2, startedAt: 1798598000, kind: "private", playlist: 6, demos: 3, status: "finished", settled: false, counted: false, live: false },
-    { id: 1, startedAt: 1798597000, kind: "online", playlist: 2, demos: 1, status: "unfinished", settled: false, counted: false, live: false },
-  ],
+  matches: Array.from({ length: 50 }, (_, i) => sampleMatch(5000 - i)),
 };
 
 let draw: (s: AppState) => void = () => {};
@@ -69,6 +82,11 @@ export async function watch(render: (s: AppState) => void): Promise<void> {
   }
   await listen<AppState>("state", (e) => render(e.payload));
   render(await invoke<AppState>("get_state"));
+}
+
+export async function olderMatches(before: number): Promise<Match[]> {
+  if (native) return invoke("older_matches", { before });
+  return Array.from({ length: Math.min(50, before) }, (_, i) => sampleMatch(before - 1 - i));
 }
 
 /** Runs a command, then redraws from the result without waiting for a push. */

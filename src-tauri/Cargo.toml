@@ -1,6 +1,6 @@
 [package]
 name = "rl-demo-count"
-version = "0.1.2"
+version = "0.2.0"
 description = "Your career demolition count, on screen in Rocket League"
 license = "MIT"
 edition = "2021"
@@ -27,6 +27,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
