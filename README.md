@@ -4,7 +4,10 @@ Your career demolition count, on screen in Rocket League. Windows only.
 
 Enter your current count once. The app then follows Rocket League's official
 [Stats API](https://www.rocketleague.com/en/developer/stats-api) and keeps its
-own copy in step with your career stats. It never touches the game process.
+own copy in step with your career stats.
+
+It works with Easy Anti-Cheat on. Nothing is injected into the game: the counter
+is an ordinary window on top of it, fed by the Stats API.
 
 <p>
   <img src="docs/in-game.jpg" width="49%" alt="The counter at the bottom of the screen while playing" />
@@ -30,6 +33,16 @@ offset for custom HUD sizes or other overlays.
 You are recognized by the Steam or Epic account signed in on this PC. If that
 fails, the app asks which player you are. Linked Steam and Epic accounts share
 career stats, so one of each is counted.
+
+## Why you enter your count
+
+The Stats API doesn't share career totals. It only reports how many demos each
+player has in the match being played. So the app starts from the number you give
+it and adds each match as you play.
+
+The app also shows about how long opponents have waited to respawn. That is 3
+seconds per demo, the default respawn time, because the API doesn't show when an
+opponent is back. Goals cut some waits short, so the real time is a little less.
 
 ## What counts
 

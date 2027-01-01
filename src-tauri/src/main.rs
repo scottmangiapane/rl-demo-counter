@@ -74,7 +74,7 @@ fn main() {
 fn build_settings(app: &tauri::App, show: bool) -> tauri::Result<()> {
     let settings = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
         .title("RL Demo Counter")
-        .inner_size(420.0, 730.0)
+        .inner_size(470.0, 730.0)
         .min_inner_size(360.0, 480.0)
         .center()
         .visible(false)

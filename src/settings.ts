@@ -2,6 +2,7 @@ import { format, run, type State, watch } from "./backend";
 import { $ } from "./dom";
 import { showMatches } from "./matches";
 import { showNotices } from "./notices";
+import { respawnWait } from "./respawn";
 
 type Control = HTMLInputElement | HTMLSelectElement;
 
@@ -34,7 +35,7 @@ function showTotal(): void {
   if (invalid) hint.textContent = "Enter a whole number, like 12345.";
   else if (live) hint.textContent = `Includes ${pending} from this match, kept if you finish it.`;
   else if (editing || !setupDone) hint.textContent = "Copy Demolitions from your career stats in Rocket League.";
-  else hint.textContent = "";
+  else hint.textContent = respawnWait(state.total);
 }
 
 function edit(on: boolean): void {
